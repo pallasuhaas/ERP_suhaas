@@ -17,6 +17,7 @@ export default defineConfig({
       '/api/fee-invoices':              { target: 'http://localhost:8092', changeOrigin: true },
       '/api/payment-transactions':      { target: 'http://localhost:8092', changeOrigin: true },
       '/api/discount-policies':         { target: 'http://localhost:8092', changeOrigin: true },
+      '/api/analytics/fee':             { target: 'http://localhost:8092', changeOrigin: true },
       '/api/vehicles':                  { target: 'http://localhost:8093', changeOrigin: true },
       '/api/drivers':                   { target: 'http://localhost:8093', changeOrigin: true },
       '/api/transport-routes':          { target: 'http://localhost:8093', changeOrigin: true },
@@ -26,6 +27,7 @@ export default defineConfig({
       '/api/vehicle-tracking':          { target: 'http://localhost:8093', changeOrigin: true },
       '/api/student-trip-status':       { target: 'http://localhost:8093', changeOrigin: true },
       '/api/notifications':             { target: 'http://localhost:8094', changeOrigin: true },
+      '/api/tickets':                   { target: 'http://localhost:8094', changeOrigin: true },
     },
   },
 })

@@ -1,27 +1,60 @@
+import { useEffect, useState } from 'react'
 import styles from './ExecDashboard.module.css'
+import { GroupedBars, inr, inrShort, pct } from '../components/charts'
+import { getFeeAnalytics, getStudents, getVehicles, getAssignments } from '../api/analytics'
 
-const KPIS = [
-  { label: 'Fee Target (AY)',       icon: '🎯', color: 'purple', api: 'fee_target_annual' },
-  { label: 'Collected (AY)',        icon: '✅', color: 'green',  api: 'fee_collected_annual' },
-  { label: 'Outstanding',           icon: '⏳', color: 'orange', api: 'fee_outstanding' },
-  { label: 'Transport Utilisation', icon: '🚌', color: 'blue',   api: 'transport_utilisation_pct', unit: '%' },
-  { label: 'Total Students',        icon: '👥', color: 'teal',   api: 'students_total' },
+const SERIES = [
+  { key: 'expected',  label: 'Expected (due)', color: 'var(--reference, #c9c7bd)' },
+  { key: 'collected', label: 'Collected',      color: 'var(--series-1, #2a78d6)' },
 ]
 
-const TREND_MONTHS = ['Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar']
-
 export default function ExecDashboard({ onNavigate }) {
+  const [year, setYear] = useState('')
+  const [fee, setFee] = useState(null)
+  const [feeError, setFeeError] = useState(null)
+  const [students, setStudents] = useState(null)
+  const [transport, setTransport] = useState(null)
+
+  useEffect(() => {
+    getFeeAnalytics(year).then(d => { setFee(d); if (!year) setYear(d.academicYear) }).catch(e => setFeeError(e.message))
+  }, [year])
+  useEffect(() => {
+    getStudents().then(list => setStudents(list.filter(s => s.status !== 'ARCHIVED').length)).catch(() => setStudents(undefined))
+    Promise.all([getVehicles(), getAssignments()]).then(([vehicles, assignments]) => {
+      const active = vehicles.filter(v => v.status === 'ACTIVE')
+      const capacity = active.reduce((a, v) => a + (v.capacity || 0), 0)
+      const today = new Date().toISOString().slice(0, 10)
+      const riding = assignments.filter(a => !a.effectiveTo || a.effectiveTo >= today).length
+      setTransport({ capacity, riding, pct: capacity ? (riding / capacity) * 100 : null, vehicles: active.length })
+    }).catch(() => setTransport(undefined))
+  }, [])
+
+  const sm = fee?.summary
+  const collectedPct = sm && sm.target ? (sm.collected / sm.target) * 100 : null
+  const KPIS = [
+    { label: 'Fee Target (AY)', icon: '🎯', color: 'purple', value: sm ? inrShort(sm.target) : null, sub: sm && `${inr(sm.gross)} gross − ${inrShort(sm.discount)} discounts` },
+    { label: 'Collected (AY)', icon: '✅', color: 'green', value: sm ? inrShort(sm.collected) : null, sub: sm && `${pct(sm.collectionRatePct)} of fees due so far` },
+    { label: 'Outstanding', icon: '⏳', color: 'orange', value: sm ? inrShort(sm.outstanding) : null, sub: sm && `${inrShort(sm.overdueAmount)} overdue · ${sm.overdueInvoices} invoices` },
+    { label: 'Transport Utilisation', icon: '🚌', color: 'blue', value: transport?.pct != null ? pct(transport.pct) : transport === undefined ? '—' : null,
+      sub: transport && `${transport.riding} riders / ${transport.capacity} seats · ${transport.vehicles} vehicles` },
+    { label: 'Total Students', icon: '👥', color: 'teal', value: students != null ? String(students) : students === undefined ? '—' : null, sub: 'active (excludes archived)' },
+  ]
+  const r = 30, circ = 2 * Math.PI * r
+
   return (
     <div>
       <div className="page-header">
         <div>
           <div className="page-title">Executive Dashboard</div>
-          <div className="page-sub">Top-level KPIs at a glance · Data loads from backend API</div>
+          <div className="page-sub">Top-level KPIs at a glance{fee ? ` · as of ${new Date(fee.asOf).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}</div>
         </div>
-        <button className="btn-secondary">⬇ Export Summary</button>
+        <select className="filter-select" value={year} onChange={e => setYear(e.target.value)} aria-label="Academic year">
+          {(fee?.academicYears || [year]).filter(Boolean).map(y => <option key={y} value={y}>AY {y.replace('-', '–')}</option>)}
+        </select>
       </div>
 
-      {/* KPI row */}
+      {feeError && <div className="card" style={{ color: 'var(--red)', marginBottom: 16 }}>⚠ Couldn't load fee figures: {feeError}</div>}
+
       <div className={styles.kpiGrid}>
         {KPIS.map(k => (
           <div key={k.label} className={`kpi-card ${styles.kpiCard} ${styles[`kpi_${k.color}`]}`}>
@@ -29,66 +62,44 @@ export default function ExecDashboard({ onNavigate }) {
               <span className={styles.kpiLabel}>{k.label}</span>
               <div className={`${styles.kpiIcon} ${styles[`icon_${k.color}`]}`}>{k.icon}</div>
             </div>
-            <div className={styles.kpiValue}>—</div>
-            <div className={styles.kpiApi}>API: <code>{k.api}</code></div>
+            <div className={styles.kpiValue}>{k.value ?? '…'}</div>
+            <div className={styles.kpiApi}>{k.sub || ' '}</div>
           </div>
         ))}
       </div>
 
-      {/* Charts row */}
       <div className={styles.chartsRow}>
-        {/* Monthly collection trend */}
         <div className="card">
           <div className={styles.chartHead}>
             <div>
               <div className={styles.chartTitle}>Monthly Collection Trend</div>
-              <div className={styles.chartSub}>Fee target vs collected vs outstanding per month</div>
-            </div>
-            <select className="filter-select">
-              <option>AY 2025–26</option>
-            </select>
-          </div>
-          <div className={styles.barChartArea}>
-            <div className={styles.barChartAxis}>
-              {['100%','75%','50%','25%','0'].map(l => <div key={l} className={styles.axisLabel}>{l}</div>)}
-            </div>
-            <div className={styles.barChartBars}>
-              {TREND_MONTHS.map(m => (
-                <div key={m} className={styles.barGroup}>
-                  <div className={styles.barWrap}>
-                    <div className={`${styles.bar} ${styles.barTarget}`} style={{ height: '70%' }} />
-                    <div className={`${styles.bar} ${styles.barCollected}`} style={{ height: '0%' }} />
-                  </div>
-                  <div className={styles.barLabel}>{m}</div>
-                </div>
-              ))}
+              <div className={styles.chartSub}>Fees falling due each month vs collected · hover a month for outstanding</div>
             </div>
           </div>
-          <div className={styles.chartLegend}>
-            <span className={`${styles.legendDot} ${styles.ldTarget}`} />Target
-            <span className={`${styles.legendDot} ${styles.ldCollected}`} />Collected
-            <span className={`${styles.legendDot} ${styles.ldOutstanding}`} />Outstanding
-            <div className={styles.legendNote}>* Bars will fill once connected to backend</div>
-          </div>
+          {fee
+            ? <GroupedBars series={SERIES} height={190}
+                data={fee.monthly.map(m => ({ label: m.label.split(' ')[0], dim: !m.past,
+                  values: { expected: m.expected, collected: m.collected }, extra: [['Outstanding', inr(m.outstanding)]] }))} />
+            : <div style={{ color: 'var(--ink-muted)', padding: 24 }}>{feeError ? '—' : 'Loading…'}</div>}
         </div>
 
-        {/* Right column — mini KPI cards */}
         <div className={styles.rightCol}>
           <div className="card">
             <div className={styles.chartTitle} style={{ marginBottom: 14 }}>% of Fee Target Collected</div>
             <div className={styles.donutWrap}>
-              <svg viewBox="0 0 80 80" className={styles.donut}>
-                <circle cx="40" cy="40" r="30" fill="none" stroke="var(--surface2)" strokeWidth="10" />
-                <circle cx="40" cy="40" r="30" fill="none" stroke="var(--accent)" strokeWidth="10"
-                  strokeDasharray="0 188.5" strokeLinecap="round"
-                  transform="rotate(-90 40 40)" />
+              <svg viewBox="0 0 80 80" className={styles.donut} role="img" aria-label={`${collectedPct?.toFixed(0) ?? '—'}% of fee target collected`}>
+                <circle cx="40" cy="40" r={r} fill="none" stroke="var(--surface2)" strokeWidth="10" />
+                <circle cx="40" cy="40" r={r} fill="none" stroke="var(--accent)" strokeWidth="10"
+                  strokeDasharray={`${((collectedPct || 0) / 100) * circ} ${circ}`} strokeLinecap="round" transform="rotate(-90 40 40)" />
               </svg>
               <div className={styles.donutCenter}>
-                <div className={styles.donutValue}>—%</div>
+                <div className={styles.donutValue}>{collectedPct == null ? '—' : `${Math.round(collectedPct)}%`}</div>
                 <div className={styles.donutSub}>collected</div>
               </div>
             </div>
-            <div className={styles.progressNote}>Will update from API</div>
+            <div className={styles.progressNote}>
+              {sm ? `${inr(sm.collected)} of ${inr(sm.target)} · projected ${inrShort(sm.projectedYearEnd)} by year end` : 'Loading…'}
+            </div>
           </div>
 
           <div className="card" style={{ marginTop: 16 }}>

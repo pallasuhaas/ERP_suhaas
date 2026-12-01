@@ -249,6 +249,30 @@ Note: guardian phones saved **before** BUG-008b with spaces or `+91` won't match
 
 ---
 
+## 2026-12-01 — Management fee analytics (Super Admin: "Analytics & Forecasting → Fee module")
+
+**Approved by:** developer (pallasuhaas) — "yes go ahead"
+**Branch:** `feat/management-fee-analytics`
+
+### payment-service
+| File | Change |
+|------|--------|
+| new `analytics/FeeAnalyticsController.java` | `GET /api/analytics/fee?academicYear=2026-27&asOf=YYYY-MM-DD` (both optional). Read-only. |
+| new `analytics/FeeAnalyticsService.java`, `analytics/FeeAnalyticsResponse.java` | One response with summary KPIs, monthly expected vs collected, per-category variance, month × category forecast rows, payment timing (early/on-time/late), payment modes, late-payment trend, defaulters, per-student behaviour, and discounts. **Conventions:** an invoice belongs to its fee structure's academic year. target = net payable. collected = the full amount if PAID, otherwise SUCCESS payments. Monthly figures group invoices by **due month**. Projected year-end = collected + remaining × collection rate on fees due so far. |
+
+No schema change.
+
+### Frontend (management portal)
+* Executive Dashboard and Fee Analytics (all 4 tabs) now load real data. New `api/analytics.js` and `components/charts.jsx`. The header shows "● Live data" on those pages and "Data not connected yet" on the others.
+* `vite.config.js`: proxies `/api/analytics/fee` (8092) and `/api/tickets` (8094).
+
+### Demo data
+* `tools/demo-data/seed_demo_data.py` creates 60 demo students (admission no. `DEMO26xxx`), fees, payments, discounts, transport and tickets through the APIs. `--remove` deletes them. `demo_manifest.json` (git-ignored) records the created IDs.
+
+**Action needed:** restart payment-service and the management dev server.
+
+---
+
 ## Future Change Requests
 
 All future changes to any backend repo must be logged here with:

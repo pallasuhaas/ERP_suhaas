@@ -17,6 +17,9 @@ const PAGES = {
   settings:   Settings,
 }
 
+// Pages that read real data from the backend. The header says "Data not connected yet" on the rest (BUG-024).
+const CONNECTED_PAGES = ['dashboard', 'fee']
+
 const PAGE_TITLES = {
   dashboard: 'Executive Dashboard',
   fee:       'Fee Analytics',
@@ -42,7 +45,8 @@ export default function App() {
     <div className={styles.shell}>
       <MgmtSidebar currentPage={currentPage} onNavigate={handleNavigate} />
       <div className={styles.body}>
-        <MgmtHeader title={PAGE_TITLES[currentPage]} onNavigate={handleNavigate} />
+        <MgmtHeader title={PAGE_TITLES[currentPage]} onNavigate={handleNavigate}
+          connected={CONNECTED_PAGES.includes(currentPage)} />
         <main className={styles.main}>
           <PageComponent onNavigate={handleNavigate} />
         </main>
