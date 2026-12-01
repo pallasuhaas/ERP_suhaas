@@ -16,6 +16,8 @@ async function req(url) {
 
 export const getFeeAnalytics = academicYear =>
   req(`/api/analytics/fee${academicYear ? `?academicYear=${encodeURIComponent(academicYear)}` : ''}`)
+export const getTransportAnalytics = academicYear =>
+  req(`/api/analytics/transport${academicYear ? `?academicYear=${encodeURIComponent(academicYear)}` : ''}`)
 export const getStudents    = () => req('/api/students')
 export const getTickets     = () => req('/api/tickets')
 export const getVehicles    = () => req('/api/vehicles')

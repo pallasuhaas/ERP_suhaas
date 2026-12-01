@@ -18,7 +18,7 @@ const PAGES = {
 }
 
 // Pages that read real data from the backend. The header says "Data not connected yet" on the rest (BUG-024).
-const CONNECTED_PAGES = ['dashboard', 'fee']
+const CONNECTED_PAGES = ['dashboard', 'fee', 'transport']
 
 const PAGE_TITLES = {
   dashboard: 'Executive Dashboard',

@@ -25,6 +25,8 @@ export default defineConfig({
       '/api/trip-sessions':             { target: 'http://localhost:8093', changeOrigin: true },
       '/api/vehicle-tracking':          { target: 'http://localhost:8093', changeOrigin: true },
       '/api/student-trip-status':       { target: 'http://localhost:8093', changeOrigin: true },
+      '/api/vehicle-expenses':          { target: 'http://localhost:8093', changeOrigin: true },
+      '/api/incidents':                 { target: 'http://localhost:8093', changeOrigin: true },
       '/api/notifications':             { target: 'http://localhost:8094', changeOrigin: true },
       '/api/chat':                      { target: 'http://localhost:8094', changeOrigin: true },
       '/api/tickets':                   { target: 'http://localhost:8094', changeOrigin: true },

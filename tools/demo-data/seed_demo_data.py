@@ -9,18 +9,21 @@ Creates, through the normal REST APIs (so every validation rule applies):
   - invoices for every student, and payments with a realistic mix of early, on-time, late,
     partial and overdue behaviour, up to "today"
   - 3 vehicles + 3 routes with stops, ~36 students assigned to transport
+  - transport operations since June: school-day trips (route B often late), pickup/drop records for the last
+    15 school days, weekly fuel fills + servicing/repairs/insurance, 14 incidents, live GPS pings
   - a dozen support tickets in different states
 
 Everything created is recorded in demo_manifest.json next to this script, so it can be removed cleanly:
 
     python seed_demo_data.py            # create
     python seed_demo_data.py --remove   # delete everything this script created
+    python seed_demo_data.py --add-transport-ops   # add the transport operations to an older demo seed
 
 Service URLs default to the local dev ports; override with --student/--payment/--transport/--notification.
 Run it once: it refuses to seed again while a manifest exists (use --remove first).
 """
 import argparse, json, os, random, sys, urllib.error, urllib.request
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MANIFEST = os.path.join(HERE, "demo_manifest.json")
@@ -34,6 +37,13 @@ LAST = ["Sharma", "Verma", "Reddy", "Nair", "Iyer", "Patel", "Gupta", "Rao", "Me
 PARENT_FIRST_M = ["Rajesh", "Suresh", "Anil", "Vikram", "Manoj", "Prakash", "Sanjay", "Ravi", "Kiran", "Deepak"]
 PARENT_FIRST_F = ["Lakshmi", "Priya", "Kavitha", "Sunita", "Anjali", "Deepa", "Rekha", "Swati", "Meena", "Geeta"]
 TICKET_CATS = ["Fee Payment", "Transport / Bus", "Account Access", "School Communication", "Other"]
+# seats per demo vehicle: A (20 riders) healthy, B (10 riders) full but often late, C (6 riders) under-filled
+DEMO_CAPACITY = {"DEMO-KA01-4521": 24, "DEMO-KA01-7834": 12, "DEMO-KA05-1190": 14}
+# per route letter: share of trips that run late, extra litres per fill, typical GPS spot (lat, lng) and live status
+ROUTE_OPS = {"A": {"late": 0.06, "litres": (55, 70), "pos": (13.0358, 77.5970), "live": "EN_ROUTE"},
+             "B": {"late": 0.38, "litres": (48, 62), "pos": (12.9569, 77.7011), "live": "DELAYED"},
+             "C": {"late": 0.04, "litres": (28, 38), "pos": (12.9063, 77.5857), "live": "ARRIVED"}}
+HOLIDAYS = {date(2026, 8, 15), date(2026, 10, 2)} | {date(2026, 10, 19) + timedelta(days=i) for i in range(5)}
 
 
 class Api:
@@ -181,9 +191,9 @@ def seed(api, n_students, today):
     print("\ntransport ", end="", flush=True)
     routes = []
     for reg, vtype, cap, rname, start, end, stops in [
-        ("DEMO-KA01-4521", "BUS", 40, "Demo Route A - North", "Hebbal", "School Main Gate", ["Hebbal", "RT Nagar", "Mekhri Circle", "Sadashivanagar"]),
-        ("DEMO-KA01-7834", "BUS", 32, "Demo Route B - East", "Whitefield", "School Main Gate", ["Whitefield", "Marathahalli", "HAL", "Indiranagar"]),
-        ("DEMO-KA05-1190", "VAN", 14, "Demo Route C - South", "Jayanagar", "School Side Gate", ["Jayanagar 4th Block", "JP Nagar", "BTM Layout"])]:
+        ("DEMO-KA01-4521", "BUS", DEMO_CAPACITY["DEMO-KA01-4521"], "Demo Route A - North", "Hebbal", "School Main Gate", ["Hebbal", "RT Nagar", "Mekhri Circle", "Sadashivanagar"]),
+        ("DEMO-KA01-7834", "VAN", DEMO_CAPACITY["DEMO-KA01-7834"], "Demo Route B - East", "Whitefield", "School Main Gate", ["Whitefield", "Marathahalli", "HAL", "Indiranagar"]),
+        ("DEMO-KA05-1190", "VAN", DEMO_CAPACITY["DEMO-KA05-1190"], "Demo Route C - South", "Jayanagar", "School Side Gate", ["Jayanagar 4th Block", "JP Nagar", "BTM Layout"])]:
         v = api.ok("POST", "transport", "/api/vehicles", {"registrationNumber": reg, "vehicleType": vtype, "capacity": cap, "status": "ACTIVE"})
         M["vehicles"].append(v["vehicleId"])
         r = api.ok("POST", "transport", f"/api/transport-routes?vehicleId={v['vehicleId']}",
@@ -198,6 +208,7 @@ def seed(api, n_students, today):
                    {"pickupPoint": rnd.choice(stops), "dropPoint": r["endPoint"], "effectiveFrom": "2026-06-01"})
         M["assignments"].append(a["assignmentId"])
     save()
+    seed_transport_ops(api, M, today, save)
 
     # ── tickets ──
     print("tickets", flush=True)
@@ -218,11 +229,139 @@ def seed(api, n_students, today):
     return M
 
 
+def seed_transport_ops(api, M, today, save):
+    """Trips (on time / late), pickup records, fuel & running costs, incidents and live GPS pings for the demo routes."""
+    rnd = random.Random(7)
+    now = datetime.now().replace(microsecond=0)
+    iso = lambda d: d.isoformat(timespec="seconds")
+    for k in ("trips", "trip_statuses", "expenses", "incidents", "pings"):
+        M.setdefault(k, [])
+
+    routes = [api.ok("GET", "transport", f"/api/transport-routes/{rid}") for rid in M["routes"]]
+    assignments = api.ok("GET", "transport", "/api/transport-assignments")
+    ops = []
+    for r in routes:
+        letter = r["routeName"].split("Demo Route ")[1][0]
+        v = r["vehicle"]
+        if DEMO_CAPACITY.get(v["registrationNumber"]) not in (None, v["capacity"]):     # older seeds used 40/32-seat buses
+            v = api.ok("PUT", "transport", f"/api/vehicles/{v['vehicleId']}", {
+                "registrationNumber": v["registrationNumber"], "capacity": DEMO_CAPACITY[v["registrationNumber"]],
+                "vehicleType": "BUS" if letter == "A" else "VAN", "status": v["status"]})
+        riders = [a["studentId"] for a in assignments if (a.get("route") or {}).get("routeId") == r["routeId"]]
+        ops.append((letter, r, v, riders))
+
+    # ── trips + pickup records ──
+    days = [today - timedelta(days=i) for i in range((today - date(2026, 6, 1)).days + 1)]
+    days = sorted(d for d in days if d.weekday() < 5 and d not in HOLIDAYS)
+    recent = set(days[-15:])
+    print(f"trips ({len(days)} school days) ", end="", flush=True)
+    for d in days:
+        for letter, r, v, riders in ops:
+            est = r.get("estimatedTimeMinutes") or 45
+            for trip_type, hh, mm in (("PICKUP", 7, 0), ("DROPOFF", 15, 30)):
+                start = datetime(d.year, d.month, d.day, hh, mm) + timedelta(minutes=rnd.randint(0, 6))
+                late = rnd.random() < ROUTE_OPS[letter]["late"]
+                end = start + timedelta(minutes=max(10, est + (rnd.randint(11, 35) if late else rnd.randint(-8, 8))))
+                if end <= now:
+                    body = {"tripDate": d.isoformat(), "tripType": trip_type, "status": "COMPLETED", "startTime": iso(start), "endTime": iso(end)}
+                elif start <= now:
+                    body = {"tripDate": d.isoformat(), "tripType": trip_type, "status": "IN_PROGRESS", "startTime": iso(start)}
+                else:
+                    body = {"tripDate": d.isoformat(), "tripType": trip_type, "status": "SCHEDULED"}
+                t = api.ok("POST", "transport", f"/api/trip-sessions?vehicleId={v['vehicleId']}&routeId={r['routeId']}", body)
+                M["trips"].append(t["tripId"])
+                if d in recent and body["status"] != "SCHEDULED":
+                    for sid in riders:
+                        missed = rnd.random() < (0.07 if letter == "B" else 0.02)
+                        st = {"pickupStatus": "MISSED" if missed else "PICKED_UP",
+                              "dropoffStatus": "MISSED" if missed else ("DROPPED_OFF" if body["status"] == "COMPLETED" else "PENDING")}
+                        if not missed:
+                            st["pickupTime"] = iso(start + timedelta(minutes=rnd.randint(2, max(3, est // 2))))
+                            if body["status"] == "COMPLETED":
+                                st["dropoffTime"] = iso(end)
+                        s = api.ok("POST", "transport", f"/api/student-trip-status?studentId={sid}&tripId={t['tripId']}", st)
+                        M["trip_statuses"].append(s["statusId"])
+        if d.day == 1 or d == days[-1]:
+            print(".", end="", flush=True)
+    save()
+
+    # ── running costs ──
+    print("\nexpenses ", end="", flush=True)
+    def expense(v, d, category, amount, **extra):
+        if d > today:
+            return
+        e = api.ok("POST", "transport", f"/api/vehicle-expenses?vehicleId={v['vehicleId']}",
+                   {"expenseDate": d.isoformat(), "category": category, "amount": round(amount, 2), **extra})
+        M["expenses"].append(e["expenseId"])
+    for letter, r, v, riders in ops:
+        odo = {"A": 18400, "B": 31250, "C": 9100}[letter]
+        lo, hi = ROUTE_OPS[letter]["litres"]
+        for d in days:
+            if d.weekday() == 0:                                   # weekly fill on Mondays
+                litres = rnd.uniform(lo, hi); odo += rnd.randint(150, 230) if letter != "C" else rnd.randint(90, 140)
+                expense(v, d, "FUEL", litres * rnd.uniform(94.5, 96.8), litres=round(litres, 1), odometerKm=odo,
+                        vendor={"A": "Indian Oil, Hebbal", "B": "HP, Marathahalli", "C": "Bharat Petroleum, JP Nagar"}[letter])
+        expense(v, date(2026, 6, 5), "INSURANCE", {"A": 32000, "B": 21000, "C": 18000}[letter], vendor="New India Assurance", notes="Annual policy")
+        for d in (date(2026, 7, 13), date(2026, 10, 12)):
+            expense(v, d, "MAINTENANCE", rnd.uniform(6000, 9000), vendor="Authorised service centre", notes="Periodic service")
+    by = {o[0]: o for o in ops}
+    expense(by["A"][2], date(2026, 8, 22), "TYRES", 28400, vendor="MRF Tyres", notes="2 rear tyres")
+    expense(by["B"][2], date(2026, 9, 16), "REPAIR", 18750, vendor="Sri Sai Motors", notes="Clutch plate after breakdown")
+    expense(by["B"][2], date(2026, 11, 18), "REPAIR", 3900, vendor="Roadside assistance", notes="Puncture + tow")
+    expense(by["A"][2], date(2026, 11, 9), "REPAIR", 4600, vendor="Sri Sai Motors", notes="Door sensor")
+    expense(by["C"][2], date(2026, 11, 20), "REPAIR", 3200, vendor="Auto Electricals", notes="AC blower")
+    save()
+
+    # ── incidents ──
+    print("incidents ", end="", flush=True)
+    for when, letter, kind, sev, text, resolve_after_h in [
+        ("2026-06-18T08:10", "B", "DELAY", "LOW", "Traffic jam at Marathahalli bridge, 25 min late", 1),
+        ("2026-07-07T07:40", "B", "DELAY", "MEDIUM", "Waterlogging on Outer Ring Road", 3),
+        ("2026-07-22T15:50", "A", "STUDENT_BEHAVIOUR", "LOW", "Two students arguing on the bus", 20),
+        ("2026-08-12T07:55", "A", "ACCIDENT", "MEDIUM", "Minor scrape with an auto at RT Nagar, no injuries", 26),
+        ("2026-08-28T16:05", "C", "MEDICAL", "MEDIUM", "Student felt unwell; parent informed and picked up", 2),
+        ("2026-09-16T07:30", "B", "BREAKDOWN", "HIGH", "Clutch failure near HAL; replacement van sent", 3),
+        ("2026-09-29T08:05", "B", "DELAY", "LOW", "Road works at Indiranagar", 1),
+        ("2026-10-14T15:45", "A", "OTHER", "LOW", "Driver reported faulty door sensor", 48),
+        ("2026-11-04T07:50", "B", "DELAY", "MEDIUM", "Route diversion due to metro work", 6),
+        ("2026-11-11T16:00", "C", "STUDENT_BEHAVIOUR", "LOW", "Seat belt not worn; student counselled", 24),
+        ("2026-11-18T07:35", "B", "BREAKDOWN", "HIGH", "Flat tyre on Whitefield main road", 4),
+        ("2026-11-25T08:00", "A", "DELAY", "LOW", "Late start, driver unwell; spare driver sent", None),
+        ("2026-11-28T15:40", "B", "ACCIDENT", "MEDIUM", "Side mirror broken by a passing truck", None),
+        ("2026-12-01T07:45", "B", "DELAY", "LOW", "Heavy traffic at Marathahalli", None)]:
+        at = datetime.fromisoformat(when)
+        if at > now:
+            continue
+        _, r, v, _ = by[letter]
+        i = api.ok("POST", "transport", f"/api/incidents?vehicleId={v['vehicleId']}&routeId={r['routeId']}",
+                   {"occurredAt": iso(at), "type": kind, "severity": sev, "description": text, "reportedBy": "Driver"})
+        M["incidents"].append(i["incidentId"])
+        if resolve_after_h is not None and at + timedelta(hours=resolve_after_h) <= now:
+            api.ok("PATCH", "transport", f"/api/incidents/{i['incidentId']}/resolve",
+                   {"notes": "Handled by transport desk", "resolvedAt": iso(at + timedelta(hours=resolve_after_h))})
+    save()
+
+    # ── live GPS: a few pings per bus in the last 20 minutes ──
+    print("gps", flush=True)
+    for letter, r, v, riders in ops:
+        lat, lng = ROUTE_OPS[letter]["pos"]
+        for k, mins in enumerate((18, 12, 6, 2)):
+            status = ROUTE_OPS[letter]["live"] if k == 3 else "EN_ROUTE"
+            p = api.ok("POST", "transport", f"/api/vehicle-tracking?vehicleId={v['vehicleId']}", {
+                "timestamp": iso(now - timedelta(minutes=mins)), "latitude": round(lat + 0.004 * k, 6),
+                "longitude": round(lng - 0.003 * k, 6), "tripType": "PICKUP" if now.hour < 12 else "DROPOFF", "status": status})
+            M["pings"].append(p["trackingId"])
+    save()
+
+
 def remove(api):
     if not os.path.exists(MANIFEST):
         sys.exit("No demo_manifest.json - nothing to remove.")
     M = json.load(open(MANIFEST))
-    order = [("transactions", "payment", "/api/payment-transactions/"), ("invoices", "payment", "/api/fee-invoices/"),
+    order = [("trip_statuses", "transport", "/api/student-trip-status/"), ("trips", "transport", "/api/trip-sessions/"),
+             ("expenses", "transport", "/api/vehicle-expenses/"), ("incidents", "transport", "/api/incidents/"),
+             ("pings", "transport", "/api/vehicle-tracking/"),
+             ("transactions", "payment", "/api/payment-transactions/"), ("invoices", "payment", "/api/fee-invoices/"),
              ("discounts", "payment", "/api/discount-policies/"), ("fee_structures", "payment", "/api/fee-structures/"),
              ("assignments", "transport", "/api/transport-assignments/"), ("routes", "transport", "/api/transport-routes/"),
              ("vehicles", "transport", "/api/vehicles/"), ("tickets", "notification", "/api/tickets/")]
@@ -247,6 +386,8 @@ def remove(api):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--remove", action="store_true", help="delete everything listed in demo_manifest.json")
+    ap.add_argument("--add-transport-ops", action="store_true",
+                    help="add trips, pickups, expenses, incidents and GPS pings to an existing demo seed")
     ap.add_argument("--students", type=int, default=60)
     ap.add_argument("--today", default=date.today().isoformat(), help="treat this date as today (payments never go past it)")
     ap.add_argument("--student", default="http://localhost:8091")
@@ -257,6 +398,15 @@ def main():
     api = Api({"student": a.student, "payment": a.payment, "transport": a.transport, "notification": a.notification})
     if a.remove:
         return remove(api)
+    if a.add_transport_ops:
+        if not os.path.exists(MANIFEST):
+            sys.exit("No demo_manifest.json - run the full seed instead.")
+        M = json.load(open(MANIFEST))
+        if M.get("trips"):
+            sys.exit("Transport operations are already seeded.")
+        seed_transport_ops(api, M, date.fromisoformat(a.today), lambda: json.dump(M, open(MANIFEST, "w"), indent=1))
+        print("added: " + ", ".join(f"{len(M[k])} {k}" for k in ("trips", "trip_statuses", "expenses", "incidents", "pings")))
+        return
     if os.path.exists(MANIFEST):
         sys.exit("demo_manifest.json exists - demo data is already seeded. Run with --remove first.")
     M = seed(api, a.students, date.fromisoformat(a.today))

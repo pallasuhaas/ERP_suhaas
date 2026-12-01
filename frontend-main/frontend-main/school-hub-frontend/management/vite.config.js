@@ -18,6 +18,7 @@ export default defineConfig({
       '/api/payment-transactions':      { target: 'http://localhost:8092', changeOrigin: true },
       '/api/discount-policies':         { target: 'http://localhost:8092', changeOrigin: true },
       '/api/analytics/fee':             { target: 'http://localhost:8092', changeOrigin: true },
+      '/api/analytics/transport':       { target: 'http://localhost:8093', changeOrigin: true },
       '/api/vehicles':                  { target: 'http://localhost:8093', changeOrigin: true },
       '/api/drivers':                   { target: 'http://localhost:8093', changeOrigin: true },
       '/api/transport-routes':          { target: 'http://localhost:8093', changeOrigin: true },

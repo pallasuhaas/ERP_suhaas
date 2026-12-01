@@ -60,3 +60,20 @@ export const createAssignment       = (studentId, routeId, vehicleId, data) => {
 }
 export const updateAssignment       = (id, data) => req(`${BASE}/transport-assignments/${id}`, { method: 'PUT', body: JSON.stringify(data) })
 export const deleteAssignment       = id => req(`${BASE}/transport-assignments/${id}`, { method: 'DELETE' })
+
+// ─── Vehicle expenses (fuel, maintenance, repairs...) ─────────────────────────
+export const getExpenses   = () => req(`${BASE}/vehicle-expenses`)
+export const createExpense = (vehicleId, data) => req(`${BASE}/vehicle-expenses?vehicleId=${vehicleId}`, { method: 'POST', body: JSON.stringify(data) })
+export const deleteExpense = id => req(`${BASE}/vehicle-expenses/${id}`, { method: 'DELETE' })
+
+// ─── Incidents ────────────────────────────────────────────────────────────────
+export const getIncidents   = () => req(`${BASE}/incidents`)
+export const createIncident = (vehicleId, routeId, data) => {
+  const params = new URLSearchParams()
+  if (vehicleId) params.append('vehicleId', vehicleId)
+  if (routeId) params.append('routeId', routeId)
+  return req(`${BASE}/incidents?${params}`, { method: 'POST', body: JSON.stringify(data) })
+}
+export const resolveIncident = (id, notes) => req(`${BASE}/incidents/${id}/resolve`, { method: 'PATCH', body: JSON.stringify({ notes }) })
+export const reopenIncident  = id => req(`${BASE}/incidents/${id}/reopen`, { method: 'PATCH' })
+export const deleteIncident  = id => req(`${BASE}/incidents/${id}`, { method: 'DELETE' })

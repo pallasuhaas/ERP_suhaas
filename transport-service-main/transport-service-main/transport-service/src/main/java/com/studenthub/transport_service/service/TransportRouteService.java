@@ -21,12 +21,15 @@ public class TransportRouteService {
     private final RouteStopRepository stopRepository;
     private final StudentTransportAssignmentRepository assignmentRepository;
     private final TripSessionRepository tripRepository;
+    private final IncidentRepository incidentRepository;
 
     public TransportRouteService(TransportRouteRepository repository,
                                  VehicleRepository vehicleRepository,
                                  RouteStopRepository stopRepository,
                                  StudentTransportAssignmentRepository assignmentRepository,
-                                 TripSessionRepository tripRepository) {
+                                 TripSessionRepository tripRepository,
+                                 IncidentRepository incidentRepository) {
+        this.incidentRepository = incidentRepository;
         this.repository = repository;
         this.vehicleRepository = vehicleRepository;
         this.stopRepository = stopRepository;
@@ -77,6 +80,7 @@ public class TransportRouteService {
         java.util.Map<String, Long> users = new java.util.LinkedHashMap<>();
         users.put("student assignment", assignmentRepository.countByRouteRouteId(id));
         users.put("trip", tripRepository.countByRouteRouteId(id));
+        users.put("incident", incidentRepository.countByRouteRouteId(id));
         blockIfUsed("Route", users);
         stopRepository.deleteByRouteRouteId(id);
         repository.deleteById(id);

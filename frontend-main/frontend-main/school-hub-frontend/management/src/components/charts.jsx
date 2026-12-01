@@ -130,7 +130,7 @@ export function SegmentBar({ parts }) {
         {parts.filter(p => p.value > 0).map(p => {
           const share = (p.value / total) * 100
           return (
-            <div key={p.label} className={s.segPart} style={{ flex: p.value, background: p.color }}
+            <div key={p.label} className={s.segPart} style={{ flex: p.value, background: p.color, color: p.ink || '#fff' }}
               title={`${p.label}: ${p.value} (${share.toFixed(0)}%)`}>
               {share >= 12 && <span>{share.toFixed(0)}%</span>}
             </div>
@@ -138,6 +138,111 @@ export function SegmentBar({ parts }) {
         })}
       </div>
       <Legend items={parts.map(p => ({ label: `${p.label} · ${p.value} (${((p.value / total) * 100).toFixed(0)}%)`, color: p.color }))} />
+    </div>
+  )
+}
+
+/**
+ * Several series on ONE axis (e.g. cost per vehicle per month). Series in fixed categorical order, each line
+ * direct-labelled at its last point (relief for low-contrast hues), crosshair tooltip lists every series.
+ * labels: x labels; series: [{name, color, values: [number|null]}]
+ */
+export function MultiLine({ labels, series, height = 200, format = inrAxis, formatTip = inr }) {
+  const [hover, setHover] = useState(null)
+  if (!labels?.length || !series?.length) return <div className={`${s.root} ${s.empty}`}>No data for this period.</div>
+  const { top: max, ticks } = niceTicks(Math.max(...series.flatMap(x => x.values.filter(v => v != null)), 1))
+  const n = labels.length
+  const xOf = i => (n === 1 ? 50 : (i / (n - 1)) * 100)
+  const yOf = v => 100 - (v / max) * 100
+  const lastIdx = x => x.values.reduce((a, v, i) => (v != null ? i : a), -1)
+  const move = e => {
+    const r = e.currentTarget.getBoundingClientRect()
+    setHover(Math.max(0, Math.min(n - 1, Math.round(((e.clientX - r.left) / r.width) * (n - 1)))))
+  }
+  return (
+    <div className={s.root}>
+      <div className={s.lineWrap} style={{ height, marginLeft: 52, marginRight: 96 }}>
+        {ticks.map(v => (
+          <div key={v}>
+            <div className={s.gridLine} style={{ bottom: `${(v / max) * 100}%` }} />
+            <div className={s.lineY} style={{ bottom: `${(v / max) * 100}%`, left: -52, width: 46 }}>{format(v)}</div>
+          </div>
+        ))}
+        <svg className={s.lineSvg} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          {series.map(x => {
+            const pts = x.values.map((v, i) => (v == null ? null : `${xOf(i)},${yOf(v)}`)).filter(Boolean)
+            return <polyline key={x.name} points={pts.join(' ')} fill="none" stroke={x.color} strokeWidth="2"
+              vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+          })}
+        </svg>
+        {series.map(x => x.values.map((v, i) => v == null ? null : (
+          <div key={x.name + i} className={s.dot} style={{ left: `${xOf(i)}%`, top: `${yOf(v)}%`, background: x.color }} />
+        )))}
+        {(() => {
+          // end labels, nudged apart (>= 14px) so close lines never overlap their names
+          const ends = series.map(x => ({ x, i: lastIdx(x) })).filter(e => e.i >= 0)
+            .map(e => ({ ...e, y: (yOf(e.x.values[e.i]) / 100) * height })).sort((a, b) => a.y - b.y)
+          for (let k = 1; k < ends.length; k++) if (ends[k].y - ends[k - 1].y < 14) ends[k].y = ends[k - 1].y + 14
+          return ends.map(({ x, i, y }) => (
+            <div key={x.name} style={{ position: 'absolute', left: `calc(${xOf(i)}% + 8px)`, top: y,
+              transform: 'translateY(-50%)', fontSize: 11, color: 'var(--ink-2)', whiteSpace: 'nowrap' }}>
+              <span className={s.swatch} style={{ background: x.color, marginRight: 4, width: 8, height: 8 }} />{x.name}
+            </div>
+          ))
+        })()}
+        {hover != null && <div className={s.crosshair} style={{ left: `${xOf(hover)}%` }} />}
+        <div className={s.lineHit} onMouseMove={move} onMouseLeave={() => setHover(null)} role="img"
+          aria-label={series.map(x => `${x.name}: ${x.values.map((v, i) => `${labels[i]} ${v == null ? '—' : formatTip(v)}`).join(', ')}`).join('; ')} />
+        {hover != null && <Tip tip={{ x: `min(calc(${xOf(hover)}% + 10px), calc(100% - 160px))`, y: 0, title: labels[hover],
+          rows: series.map(x => [x.name, x.values[hover] == null ? '—' : formatTip(x.values[hover])]) }} />}
+      </div>
+      <div className={s.xLabels} style={{ marginLeft: 52, marginRight: 96 }}>
+        {labels.map(l => <div key={l} className={s.xLabel}>{l.split(' ')[0]}</div>)}
+      </div>
+      <Legend items={series.map(x => ({ label: x.name, color: x.color }))} />
+    </div>
+  )
+}
+
+/** Change vs previous period, one bar per item around a zero line. Up = red pole, down = blue pole (cost: up is worse). */
+export function DivergingBars({ rows, height = 190, upColor = '#e34948', downColor = '#2a78d6' }) {
+  const [tip, setTip] = useState(null)
+  const vals = rows.filter(r => r.value != null)
+  if (!vals.length) return <div className={`${s.root} ${s.empty}`}>Not enough complete months to compare yet.</div>
+  const lim = niceTicks(Math.max(...vals.map(r => Math.abs(r.value)), 1)).top
+  const show = (e, r) => {
+    const box = e.currentTarget.closest(`.${s.root}`).getBoundingClientRect(), b = e.currentTarget.getBoundingClientRect()
+    setTip({ x: Math.min(b.left - box.left + b.width / 2 + 8, box.width - 170), y: 4, title: r.label, rows: r.tip || [['Change', `${r.value > 0 ? '+' : ''}${r.value}%`]] })
+  }
+  return (
+    <div className={s.root} onMouseLeave={() => setTip(null)}>
+      <div className={s.plot} style={{ height }}>
+        <div className={s.yAxis}>
+          {[lim, lim / 2, 0, -lim / 2, -lim].map(v => (
+            <div key={v} className={s.yTick} style={{ bottom: `${((v + lim) / (2 * lim)) * 100}%` }}>{v > 0 ? '+' : ''}{Math.round(v)}%</div>
+          ))}
+        </div>
+        <div className={s.area} style={{ borderBottom: 'none' }}>
+          <div className={s.gridLine} style={{ bottom: '50%', background: 'var(--axis)' }} />
+          <div className={s.groups} style={{ alignItems: 'stretch' }}>
+            {rows.map(r => {
+              const h = r.value == null ? 0 : (Math.abs(r.value) / lim) * 50
+              return (
+                <div key={r.label} className={s.group} style={{ position: 'relative', alignItems: 'stretch' }} tabIndex={0}
+                  aria-label={`${r.label}: ${r.value == null ? 'no comparison' : `${r.value > 0 ? '+' : ''}${r.value}%`}`}
+                  onMouseEnter={e => r.value != null && show(e, r)} onFocus={e => r.value != null && show(e, r)} onBlur={() => setTip(null)}>
+                  {r.value != null && <div className={s.bar} style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', width: '40%', maxWidth: 22,
+                    height: `${h}%`, ...(r.value >= 0 ? { bottom: '50%', borderRadius: '4px 4px 0 0' } : { top: '50%', borderRadius: '0 0 4px 4px' }),
+                    background: r.value >= 0 ? upColor : downColor }} />}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      </div>
+      <div className={s.xLabels}>{rows.map(r => <div key={r.label} className={`${s.xLabel} ${r.value == null ? s.futureLabel : ''}`}>{r.label.split(' ')[0]}</div>)}</div>
+      <Legend items={[{ label: 'Cost up vs previous month', color: upColor }, { label: 'Cost down', color: downColor }]} />
+      <Tip tip={tip} />
     </div>
   )
 }

@@ -273,6 +273,31 @@ No schema change.
 
 ---
 
+## 2026-12-02 — Management transport performance (Super Admin: "Analytics & Forecasting → Transport performance")
+
+**Approved by:** developer (pallasuhaas) — "do the transport performance completely end to end", option "Build them fully"
+**Branch:** `feat/management-transport-analytics`
+
+### transport-service
+| File | Change |
+|------|--------|
+| new `data/model/VehicleExpense.java`, `ExpenseCategory.java`, `VehicleExpenseRepository`, `VehicleExpenseService`, `VehicleExpenseController` | Table `vehicle_expense`. `GET /api/vehicle-expenses[?vehicleId=]`, `GET/PUT/DELETE /api/vehicle-expenses/{id}`, `POST /api/vehicle-expenses?vehicleId=`. Categories: FUEL, MAINTENANCE, REPAIR, TYRES, INSURANCE, OTHER. Amount > 0; date not in the future; `litres` (> 0) only for FUEL; optional odometer, vendor and notes. |
+| new `data/model/Incident.java`, `IncidentType/Severity/Status.java`, `IncidentRepository`, `IncidentService`, `IncidentController` | Table `transport_incident`. `GET /api/incidents`, `POST /api/incidents?vehicleId=&routeId=` (at least one of them), `PUT/DELETE /api/incidents/{id}`, `PATCH /{id}/resolve` (body `{notes, resolvedAt?}`; resolvedAt must fall between the incident and now; resolving twice → 409), `PATCH /{id}/reopen`. |
+| new `analytics/TransportAnalytics*.java` | `GET /api/analytics/transport?academicYear=&asOf=`, read-only. **Definitions:** occupancy = active riders ÷ seats. On time = a COMPLETED trip within the route's estimated time + 10 min. Underperforming = occupancy < 50% or on-time < 80% (with 5+ trips). Opex = vehicle expenses. Month-on-month compares complete months only. Fleet state comes from the latest GPS ping (OFFLINE after 30 min without a ping). |
+| `service/VehicleService.java`, `service/TransportRouteService.java` | BUG-010 delete protection also counts expenses and incidents (vehicle) and incidents (route). |
+
+### Frontend
+* **Admin portal:** Transport gets **⛽ Expenses** and **⚠️ Incidents** tabs (`pages/TransportOps.jsx`) to record, filter, resolve/reopen and delete. The Vite proxy adds `/api/vehicle-expenses` and `/api/incidents`.
+* **Management portal:** Transport Analytics (Route Performance, Fuel & Expense, Incident Review, Live GPS) loads real data. The Vite proxy adds `/api/analytics/transport`.
+
+### Demo data
+* `tools/demo-data/seed_demo_data.py --add-transport-ops` adds trips, pickup records, fuel/maintenance costs, incidents and GPS pings to an existing demo seed. A fresh seed includes them, and `--remove` deletes them.
+
+**Database:** new tables `vehicle_expense` and `transport_incident`, created by `ddl-auto=update`.
+**Action needed:** restart transport-service and both dev servers (admin, management).
+
+---
+
 ## Future Change Requests
 
 All future changes to any backend repo must be logged here with:

@@ -10,6 +10,7 @@ import {
   getAssignments, createAssignment, deleteAssignment,
 } from '../api/transport'
 import { getFeeStructures, createFeeStructure, createInvoice } from '../api/finance'
+import { ExpensesTab, IncidentsTab } from './TransportOps'
 
 const VEHICLE_TYPES  = ['BUS', 'VAN', 'OTHER']
 const EMP_STATUS     = ['ACTIVE', 'INACTIVE']
@@ -74,7 +75,7 @@ export default function Transport() {
       </div>
 
       <div className="tab-bar">
-        {[['fleet','🚌 Fleet'],['routes','🗺 Routes'],['enroll','👤 Student Enrollment']].map(([id,label]) => (
+        {[['fleet','🚌 Fleet'],['routes','🗺 Routes'],['enroll','👤 Student Enrollment'],['expenses','⛽ Expenses'],['incidents','⚠️ Incidents']].map(([id,label]) => (
           <button key={id} className={`tab-btn ${tab === id ? 'active' : ''}`} onClick={() => setTab(id)}>{label}</button>
         ))}
       </div>
@@ -89,6 +90,9 @@ export default function Transport() {
       )}
 
       {/* ── Routes ── */}
+      {tab === 'expenses' && <ExpensesTab vehicles={vehicles} />}
+      {tab === 'incidents' && <IncidentsTab vehicles={vehicles} routes={routes} />}
+
       {tab === 'routes' && (
         <RoutesTab routes={routes} vehicles={vehicles} onReload={reload} />
       )}
