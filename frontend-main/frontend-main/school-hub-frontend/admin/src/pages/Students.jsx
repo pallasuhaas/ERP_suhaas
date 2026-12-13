@@ -8,6 +8,13 @@ import {
 } from '../api/students'
 import { getFeeStructures, createInvoice, deleteInvoice, getInvoicesByStudent } from '../api/finance'
 import { getRoutes, getVehicles, createAssignment, getAssignments } from '../api/transport'
+import { LeaveDialog, LeftStudentsTab, ClassCapacityTab } from './StudentLifecycle'
+
+// academic year runs April to March: Dec 2026 -> "2026–27"
+function currentAcademicYearLabel() {
+  const t = new Date(), y = t.getMonth() >= 3 ? t.getFullYear() : t.getFullYear() - 1
+  return `${y}–${String((y + 1) % 100).padStart(2, '0')}`
+}
 
 const GENDERS = ['Male', 'Female', 'Other']
 const TODAY = new Date().toISOString().split('T')[0]
@@ -128,6 +135,8 @@ export default function Students() {
   // Archived students tab
   const [archivedStudents, setArchivedStudents] = useState([])
   const [archivedLoading,  setArchivedLoading]  = useState(false)
+  const [leaving, setLeaving] = useState(null)        // student in the "Mark as left" dialog
+  const [leftMessage, setLeftMessage] = useState(null)
 
   // Bulk upload state
   const [uploadStep,    setUploadStep]    = useState('upload')
@@ -200,7 +209,7 @@ export default function Students() {
       s.admissionNumber?.toLowerCase().includes(q)
     const matchGrade   = filterGrades.length === 0   || filterGrades.includes(String(s.gradeLevel))
     const matchSection = filterSections.length === 0 || filterSections.includes(s.section)
-    const matchStatus  = s.status !== 'ARCHIVED'
+    const matchStatus  = s.status === 'ACTIVE'   // left/transferred and archived students have their own tabs
     return matchSearch && matchGrade && matchSection && matchStatus
   })
 
@@ -552,8 +561,8 @@ export default function Students() {
   const validCount   = parsedRows.filter(r => r._valid).length
   const invalidCount = parsedRows.filter(r => !r._valid).length
 
-  // active students only for count
-  const activeStudents = students.filter(s => s.status !== 'ARCHIVED')
+  // students on the roll (left/transferred and archived are excluded)
+  const activeStudents = students.filter(s => s.status === 'ACTIVE')
 
   // Inline edit form rendered inside the table
   function renderInlineEdit() {
@@ -708,7 +717,7 @@ export default function Students() {
         <div>
           <div className="page-title">Student Management</div>
           <div className="page-sub">
-            {loading ? 'Loading…' : `${activeStudents.length} students · AY 2025–26`}
+            {loading ? 'Loading…' : `${activeStudents.length} students · AY ${currentAcademicYearLabel()}`}
           </div>
         </div>
         <div style={{ display: 'flex', gap: 10 }}>
@@ -734,11 +743,12 @@ export default function Students() {
       </div>
 
       <div className="tab-bar">
-        {[['list', 'Student List'], ['bulk', 'Bulk Upload'], ['archived', '🗄 Archived']].map(([id, label]) => (
+        {[['list', 'Student List'], ['bulk', 'Bulk Upload'], ['left', '🚪 Left / Transferred'], ['capacity', '🏫 Class Capacity'], ['archived', '🗄 Archived']].map(([id, label]) => (
           <button key={id} className={`tab-btn ${tab === id ? 'active' : ''}`}
             onClick={() => {
               setTab(id)
               setShowAddForm(false)
+              setLeftMessage(null)
               if (id === 'archived') loadArchived()
             }}>
             {label}
@@ -749,6 +759,12 @@ export default function Students() {
       {/* ── Student List ─────────────────────────────────────────────────────── */}
       {tab === 'list' && (
         <>
+          {leftMessage && (
+            <div role="status" style={{ background: 'var(--green-light, #e8f5ec)', color: 'var(--green)', border: '1px solid var(--green)', padding: '8px 12px', borderRadius: 8, fontSize: 13, marginBottom: 12, display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+              <span>✓ {leftMessage} They are now in the Left / Transferred tab.</span>
+              <button className="btn-ghost" style={{ fontSize: 12, padding: 0 }} onClick={() => setLeftMessage(null)} aria-label="Dismiss">✕</button>
+            </div>
+          )}
           {/* Add Student Form */}
           {showAddForm && (
             <div className={`card ${styles.addForm}`}>
@@ -1063,6 +1079,11 @@ export default function Students() {
                                             style={{ background: 'none', border: 'none', fontSize: 12, fontWeight: 600, color: isEditing ? 'var(--ink-muted)' : 'var(--blue)', cursor: 'pointer', padding: '4px 8px', borderRadius: 'var(--radius-sm)' }}
                                             onClick={() => isEditing ? (setEditStudentId(null), setEditError(null)) : openEditStudent(s)}
                                           >{isEditing ? 'Close' : 'Edit'}</button>
+                                          <button
+                                            style={{ background: 'none', border: 'none', fontSize: 12, fontWeight: 600, color: 'var(--orange)', cursor: 'pointer', padding: '4px 8px', borderRadius: 'var(--radius-sm)' }}
+                                            title="Record that this student left or transferred"
+                                            onClick={() => { setLeftMessage(null); setLeaving(s) }}
+                                          >Left</button>
                                           <button className={styles.removeBtn} onClick={() => handleDeleteOne(s.studentId)}>
                                             Archive
                                           </button>
@@ -1088,6 +1109,23 @@ export default function Students() {
           </div>
         </>
       )}
+
+      {leaving && (
+        <LeaveDialog student={leaving} onClose={() => setLeaving(null)}
+          onDone={async msg => {
+            if (editStudentId === leaving.studentId) { setEditStudentId(null); setEditForm({}) }
+            setLeaving(null)
+            setSelected(sel => sel.filter(id => id !== leaving.studentId))
+            setLeftMessage(msg)
+            await loadStudents()
+          }} />
+      )}
+
+      {/* ── Left / Transferred ───────────────────────────────────────────────── */}
+      {tab === 'left' && <LeftStudentsTab onChanged={loadStudents} />}
+
+      {/* ── Class Capacity ───────────────────────────────────────────────────── */}
+      {tab === 'capacity' && <ClassCapacityTab students={students} />}
 
       {/* ── Archived Students ─────────────────────────────────────────────────── */}
       {tab === 'archived' && (

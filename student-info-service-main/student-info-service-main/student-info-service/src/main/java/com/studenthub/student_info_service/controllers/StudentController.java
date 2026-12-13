@@ -7,6 +7,9 @@ import com.studenthub.student_info_service.dto.BulkUploadResponse;
 import com.studenthub.student_info_service.service.StudentService;
 import org.springframework.web.bind.annotation.*;
 
+import com.studenthub.student_info_service.data.model.ExitReason;
+
+import java.time.LocalDate;
 import java.util.List;
 
 @RestController
@@ -27,6 +30,26 @@ public class StudentController {
     @GetMapping("/archived")
     public List<Student> getArchived() {
         return service.getArchivedStudents();
+    }
+
+    /** Students who left (INACTIVE or TRANSFERRED), most recent first */
+    @GetMapping("/left")
+    public List<Student> getLeft() {
+        return service.getLeftStudents();
+    }
+
+    public record ExitRequest(LocalDate exitDate, ExitReason exitReason) {}
+
+    /** Mark an active student as left: body {exitDate, exitReason}. Status becomes TRANSFERRED or INACTIVE. */
+    @PostMapping("/{id}/exit")
+    public Student markLeft(@PathVariable Long id, @RequestBody ExitRequest body) {
+        return service.markLeft(id, body.exitDate(), body.exitReason());
+    }
+
+    /** Put a student who left back on the roll */
+    @PostMapping("/{id}/readmit")
+    public Student readmit(@PathVariable Long id) {
+        return service.readmit(id);
     }
 
     @GetMapping("/{id}")

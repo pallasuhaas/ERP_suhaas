@@ -61,10 +61,10 @@ export function Legend({ items }) {
  * Grouped vertical bars on one y-axis. data: [{label, dim?, values: {key: number}, extra?: [[k, v]]}]
  * series: [{key, label, color}] in fixed order. One axis, thin rounded bars, 2px gap, hover tooltip per group.
  */
-export function GroupedBars({ data, series, height = 200, format = inrAxis, formatTip = inr }) {
+export function GroupedBars({ data, series, height = 200, format = inrAxis, formatTip = inr, integer = false }) {
   const [tip, setTip] = useState(null)
   if (!data?.length) return <div className={`${s.root} ${s.empty}`}>No data for this period.</div>
-  const { top: max, ticks: tickValues } = niceTicks(Math.max(...data.flatMap(d => series.map(x => d.values[x.key] || 0))))
+  const { top: max, ticks: tickValues } = niceTicks(Math.max(...data.flatMap(d => series.map(x => d.values[x.key] || 0))), integer)
   const ticks = tickValues.map(v => v / max)
   const show = (e, d) => {
     const box = e.currentTarget.closest(`.${s.root}`).getBoundingClientRect()
@@ -120,10 +120,42 @@ export function HBars({ rows, format = inr, color = 'var(--series-1)' }) {
   )
 }
 
+/**
+ * Horizontal stacked bars against a capacity marker (e.g. boys + girls per grade vs seats).
+ * rows: [{label, parts: {key: number}, capacity?: number, note?: string}]; series: [{key, label, color}].
+ * All rows share one scale (max of total and capacity); the marker is a dark tick at the capacity.
+ */
+export function StackBars({ rows, series, unit = 'students' }) {
+  if (!rows?.length) return <div className={`${s.root} ${s.empty}`}>No data for this period.</div>
+  const totalOf = r => series.reduce((a, x) => a + (r.parts[x.key] || 0), 0)
+  const max = Math.max(...rows.map(r => Math.max(totalOf(r), r.capacity || 0)), 1)
+  return (
+    <div className={s.root}>
+      {rows.map(r => {
+        const total = totalOf(r)
+        const tip = `${r.label}: ${series.map(x => `${x.label} ${r.parts[x.key] || 0}`).join(', ')} · ${total} ${unit}${r.capacity ? ` of ${r.capacity} seats` : ''}`
+        return (
+          <div key={r.label} className={s.hRow} title={tip}>
+            <span className={s.hLabel}>{r.label}</span>
+            <div className={s.hTrack} style={{ position: 'relative', display: 'flex', gap: 2, background: 'transparent' }} role="img" aria-label={tip}>
+              {series.map(x => (r.parts[x.key] || 0) > 0 && (
+                <div key={x.key} style={{ width: `${((r.parts[x.key] || 0) / max) * 100}%`, background: x.color, borderRadius: 3 }} />
+              ))}
+              {r.capacity > 0 && <div style={{ position: 'absolute', left: `calc(${(r.capacity / max) * 100}% - 1px)`, top: -3, bottom: -3, width: 2, background: 'var(--ink)', borderRadius: 1 }} />}
+            </div>
+            <span className={s.hValue}>{r.capacity ? `${total} / ${r.capacity}` : total}{r.note && <span className={s.hSub}>{r.note}</span>}</span>
+          </div>
+        )
+      })}
+      <Legend items={[...series.map(x => ({ label: x.label, color: x.color })), ...(rows.some(r => r.capacity) ? [{ label: 'Capacity', color: 'var(--ink)' }] : [])]} />
+    </div>
+  )
+}
+
 /** Part-to-whole as one segmented bar (<= 6 parts). parts: [{label, value, color}] */
-export function SegmentBar({ parts }) {
+export function SegmentBar({ parts, empty = 'No payments recorded yet.' }) {
   const total = parts.reduce((a, p) => a + p.value, 0)
-  if (!total) return <div className={`${s.root} ${s.empty}`}>No payments recorded yet.</div>
+  if (!total) return <div className={`${s.root} ${s.empty}`}>{empty}</div>
   return (
     <div className={s.root}>
       <div className={s.seg} role="img" aria-label={parts.map(p => `${p.label} ${p.value}`).join(', ')}>
@@ -147,10 +179,11 @@ export function SegmentBar({ parts }) {
  * direct-labelled at its last point (relief for low-contrast hues), crosshair tooltip lists every series.
  * labels: x labels; series: [{name, color, values: [number|null]}]
  */
-export function MultiLine({ labels, series, height = 200, format = inrAxis, formatTip = inr }) {
+export function MultiLine({ labels, series, height = 200, format = inrAxis, formatTip = inr, integer = false, endLabels = true }) {
+  const right = endLabels ? 96 : 16   // room for the direct labels; without them the legend names the lines
   const [hover, setHover] = useState(null)
   if (!labels?.length || !series?.length) return <div className={`${s.root} ${s.empty}`}>No data for this period.</div>
-  const { top: max, ticks } = niceTicks(Math.max(...series.flatMap(x => x.values.filter(v => v != null)), 1))
+  const { top: max, ticks } = niceTicks(Math.max(...series.flatMap(x => x.values.filter(v => v != null)), 1), integer)
   const n = labels.length
   const xOf = i => (n === 1 ? 50 : (i / (n - 1)) * 100)
   const yOf = v => 100 - (v / max) * 100
@@ -161,7 +194,7 @@ export function MultiLine({ labels, series, height = 200, format = inrAxis, form
   }
   return (
     <div className={s.root}>
-      <div className={s.lineWrap} style={{ height, marginLeft: 52, marginRight: 96 }}>
+      <div className={s.lineWrap} style={{ height, marginLeft: 52, marginRight: right }}>
         {ticks.map(v => (
           <div key={v}>
             <div className={s.gridLine} style={{ bottom: `${(v / max) * 100}%` }} />
@@ -178,7 +211,7 @@ export function MultiLine({ labels, series, height = 200, format = inrAxis, form
         {series.map(x => x.values.map((v, i) => v == null ? null : (
           <div key={x.name + i} className={s.dot} style={{ left: `${xOf(i)}%`, top: `${yOf(v)}%`, background: x.color }} />
         )))}
-        {(() => {
+        {endLabels && (() => {
           // end labels, nudged apart (>= 14px) so close lines never overlap their names
           const ends = series.map(x => ({ x, i: lastIdx(x) })).filter(e => e.i >= 0)
             .map(e => ({ ...e, y: (yOf(e.x.values[e.i]) / 100) * height })).sort((a, b) => a.y - b.y)
@@ -196,7 +229,7 @@ export function MultiLine({ labels, series, height = 200, format = inrAxis, form
         {hover != null && <Tip tip={{ x: `min(calc(${xOf(hover)}% + 10px), calc(100% - 160px))`, y: 0, title: labels[hover],
           rows: series.map(x => [x.name, x.values[hover] == null ? '—' : formatTip(x.values[hover])]) }} />}
       </div>
-      <div className={s.xLabels} style={{ marginLeft: 52, marginRight: 96 }}>
+      <div className={s.xLabels} style={{ marginLeft: 52, marginRight: right }}>
         {labels.map(l => <div key={l} className={s.xLabel}>{l.split(' ')[0]}</div>)}
       </div>
       <Legend items={series.map(x => ({ label: x.name, color: x.color }))} />

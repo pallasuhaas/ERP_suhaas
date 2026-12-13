@@ -135,6 +135,26 @@ export const updateStudentStatus = (id, status) =>
 
 export const getArchivedStudents = () => req('/api/students/archived')
 
+// ─── Leaving / re-admission ──────────────────────────────────────────────────
+export const EXIT_REASONS = [
+  ['TRANSFERRED', 'Transferred to another school'],
+  ['RELOCATED',   'Family relocated'],
+  ['FEE_ISSUES',  'Fee issues'],
+  ['ACADEMIC',    'Academic'],
+  ['OTHER',       'Other'],
+]
+export const getLeftStudents = () => req('/api/students/left')
+/** exit: {exitDate: 'YYYY-MM-DD', exitReason} */
+export const markStudentLeft = (id, exit) =>
+  req(`/api/students/${id}/exit`, { method: 'POST', body: JSON.stringify(exit) })
+export const readmitStudent = id => req(`/api/students/${id}/readmit`, { method: 'POST' })
+
+// ─── Class capacity (seats per grade + section) ──────────────────────────────
+export const getClassCapacities   = () => req('/api/class-capacities')
+export const createClassCapacity  = c => req('/api/class-capacities', { method: 'POST', body: JSON.stringify(c) })
+export const updateClassCapacity  = (id, c) => req(`/api/class-capacities/${id}`, { method: 'PUT', body: JSON.stringify(c) })
+export const deleteClassCapacity  = id => req(`/api/class-capacities/${id}`, { method: 'DELETE' })
+
 // ─── Student Documents ────────────────────────────────────────────────────────
 export const getStudentDocuments = studentId =>
   fetch(`/api/student-documents/student/${studentId}`).then(r => r.ok ? r.json() : [])

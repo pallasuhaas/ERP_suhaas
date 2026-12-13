@@ -12,12 +12,15 @@ Creates, through the normal REST APIs (so every validation rule applies):
   - transport operations since June: school-day trips (route B often late), pickup/drop records for the last
     15 school days, weekly fuel fills + servicing/repairs/insurance, 14 incidents, live GPS pings
   - a dozen support tickets in different states
+  - enrollment: 18 more students admitted across this year, 14 re-dated into last year's intake, 11 leavers
+    (3 last year, 8 this year) with reasons, and a capacity for every demo class (a few full, one over, some under-filled)
 
 Everything created is recorded in demo_manifest.json next to this script, so it can be removed cleanly:
 
     python seed_demo_data.py            # create
     python seed_demo_data.py --remove   # delete everything this script created
     python seed_demo_data.py --add-transport-ops   # add the transport operations to an older demo seed
+    python seed_demo_data.py --add-enrollment-data # add admissions/leavers/class capacities to an older demo seed
 
 Service URLs default to the local dev ports; override with --student/--payment/--transport/--notification.
 Run it once: it refuses to seed again while a manifest exists (use --remove first).
@@ -209,6 +212,7 @@ def seed(api, n_students, today):
         M["assignments"].append(a["assignmentId"])
     save()
     seed_transport_ops(api, M, today, save)
+    seed_enrollment(api, M, today, save)
 
     # ── tickets ──
     print("tickets", flush=True)
@@ -354,6 +358,83 @@ def seed_transport_ops(api, M, today, save):
     save()
 
 
+def seed_enrollment(api, M, today, save):
+    """Admissions spread over this year and last, students who left (with reasons) and class capacities."""
+    rnd = random.Random(11)
+    M.setdefault("class_capacities", [])
+    existing = [api.ok("GET", "student", f"/api/students/{sid}") for sid in M["students"]]
+    riders = {a["studentId"] for a in api.ok("GET", "transport", "/api/transport-assignments")}
+
+    def put(s, **changes):
+        body = {k: s[k] for k in ("firstName", "lastName", "dateOfBirth", "gender", "admissionNumber",
+                                  "admissionDate", "gradeLevel", "section", "status")}
+        return api.ok("PUT", "student", f"/api/students/{s['studentId']}", {**body, **changes})
+
+    # ── last year's intake: re-date 14 older students into 2025-26 (spread over the year, most in Apr-Jun) ──
+    print("enrollment: admissions ", end="", flush=True)
+    last_year_dates = [date(2025, 4, 7), date(2025, 4, 21), date(2025, 5, 5), date(2025, 5, 19), date(2025, 6, 2),
+                       date(2025, 6, 10), date(2025, 6, 23), date(2025, 7, 14), date(2025, 8, 11), date(2025, 9, 8),
+                       date(2025, 11, 17), date(2025, 12, 1), date(2026, 1, 12), date(2026, 2, 9)]
+    older = [s for s in existing if s["admissionDate"] < "2026-04-01"]
+    redated = set()
+    for s, d in zip(older[1::3], last_year_dates):
+        put(s, admissionDate=d.isoformat())
+        redated.add(s["studentId"])
+        print(".", end="", flush=True)
+
+    # ── this year's intake: 18 new students across the months so far ──
+    new_dates = [date(2026, 4, 2), date(2026, 4, 6), date(2026, 4, 13), date(2026, 4, 27), date(2026, 5, 4),
+                 date(2026, 5, 18), date(2026, 5, 25), date(2026, 6, 1), date(2026, 6, 8), date(2026, 6, 15),
+                 date(2026, 7, 6), date(2026, 7, 20), date(2026, 8, 17), date(2026, 9, 14), date(2026, 10, 5),
+                 date(2026, 11, 2), date(2026, 11, 23), date(2026, 12, 7)]
+    n0 = len(M["students"])
+    for j, d in enumerate(x for x in new_dates if x <= today):
+        grade = [1, 1, 2, 3, 1, 4, 6, 1, 2, 5, 3, 7, 1, 8, 2, 4, 6, 1][j]
+        first, last = rnd.choice(FIRST), rnd.choice(LAST)
+        s = api.ok("POST", "student", "/api/students", {
+            "firstName": first, "lastName": last,
+            "dateOfBirth": date(2026 - (grade + 5), rnd.randint(1, 12), rnd.randint(1, 28)).isoformat(),
+            "gender": "Male" if first in FIRST[:10] + FIRST[20:25] else "Female",
+            "admissionNumber": f"DEMO{AY[2:4]}{n0 + j + 1:03d}", "admissionDate": d.isoformat(),
+            "gradeLevel": str(grade), "section": "A" if j % 3 else "B", "status": "ACTIVE"})
+        M["students"].append(s["studentId"])
+        api.ok("POST", "student", f"/api/guardians/student/{s['studentId']}", {
+            "fullName": f"{rnd.choice(PARENT_FIRST_F)} {last}", "relationship": "Mother", "phone": f"70420{n0 + j + 1:05d}"})
+        print(".", end="", flush=True)
+    save()
+
+    # ── leavers: 3 last year, 8 this year (students who don't ride the bus, admitted well before) ──
+    print("\nenrollment: leavers ", end="", flush=True)
+    pool = [s for s in existing if s["studentId"] not in riders and s["studentId"] not in redated
+            and s["admissionDate"] < "2025-01-01"]
+    rnd.shuffle(pool)
+    leavers = [(date(2025, 6, 20), "TRANSFERRED"), (date(2025, 11, 14), "RELOCATED"), (date(2026, 2, 27), "FEE_ISSUES"),
+               (date(2026, 5, 29), "TRANSFERRED"), (date(2026, 6, 26), "RELOCATED"), (date(2026, 7, 31), "TRANSFERRED"),
+               (date(2026, 8, 21), "FEE_ISSUES"), (date(2026, 9, 30), "TRANSFERRED"), (date(2026, 10, 16), "ACADEMIC"),
+               (date(2026, 11, 13), "RELOCATED"), (date(2026, 11, 27), "OTHER")]
+    for s, (d, reason) in zip(pool, leavers):
+        if d <= today:
+            api.ok("POST", "student", f"/api/students/{s['studentId']}/exit", {"exitDate": d.isoformat(), "exitReason": reason})
+            print(".", end="", flush=True)
+
+    # ── class capacities: most classes comfortably filled, a few full, one over, a few under-filled ──
+    print("\nenrollment: class capacities", flush=True)
+    on_roll = [s for s in api.ok("GET", "student", "/api/students") if s["status"] == "ACTIVE"]
+    counts = {}
+    for s in on_roll:
+        if s["admissionNumber"].startswith("DEMO") and s.get("section"):
+            key = (str(s["gradeLevel"]), s["section"].upper())
+            counts[key] = counts.get(key, 0) + 1
+    special = {("1", "A"): "over", ("3", "A"): "full", ("6", "B"): "full", ("9", "A"): "full",
+               ("4", "B"): "under", ("8", "B"): "under", ("10", "A"): "under"}
+    for (g, sec), n in sorted(counts.items(), key=lambda kv: (int(kv[0][0]), kv[0][1])):
+        kind = special.get((g, sec), "ok")
+        cap = {"over": max(1, n - 1), "full": n, "under": max(n * 2 + 1, n + 3), "ok": n + 1}[kind]
+        c = api.ok("POST", "student", "/api/class-capacities", {"gradeLevel": g, "section": sec, "capacity": cap})
+        M["class_capacities"].append(c["classCapacityId"])
+    save()
+
+
 def remove(api):
     if not os.path.exists(MANIFEST):
         sys.exit("No demo_manifest.json - nothing to remove.")
@@ -364,7 +445,8 @@ def remove(api):
              ("transactions", "payment", "/api/payment-transactions/"), ("invoices", "payment", "/api/fee-invoices/"),
              ("discounts", "payment", "/api/discount-policies/"), ("fee_structures", "payment", "/api/fee-structures/"),
              ("assignments", "transport", "/api/transport-assignments/"), ("routes", "transport", "/api/transport-routes/"),
-             ("vehicles", "transport", "/api/vehicles/"), ("tickets", "notification", "/api/tickets/")]
+             ("vehicles", "transport", "/api/vehicles/"), ("tickets", "notification", "/api/tickets/"),
+             ("class_capacities", "student", "/api/class-capacities/")]
     failed = {}
     for key, svc, path in order:
         bad = [i for i in M.get(key, []) if api.call("DELETE", svc, f"{path}{i}")[0] not in (200, 204, 404)]
@@ -388,6 +470,8 @@ def main():
     ap.add_argument("--remove", action="store_true", help="delete everything listed in demo_manifest.json")
     ap.add_argument("--add-transport-ops", action="store_true",
                     help="add trips, pickups, expenses, incidents and GPS pings to an existing demo seed")
+    ap.add_argument("--add-enrollment-data", action="store_true",
+                    help="add spread admissions, leavers and class capacities to an existing demo seed")
     ap.add_argument("--students", type=int, default=60)
     ap.add_argument("--today", default=date.today().isoformat(), help="treat this date as today (payments never go past it)")
     ap.add_argument("--student", default="http://localhost:8091")
@@ -406,6 +490,16 @@ def main():
             sys.exit("Transport operations are already seeded.")
         seed_transport_ops(api, M, date.fromisoformat(a.today), lambda: json.dump(M, open(MANIFEST, "w"), indent=1))
         print("added: " + ", ".join(f"{len(M[k])} {k}" for k in ("trips", "trip_statuses", "expenses", "incidents", "pings")))
+        return
+    if a.add_enrollment_data:
+        if not os.path.exists(MANIFEST):
+            sys.exit("No demo_manifest.json - run the full seed instead.")
+        M = json.load(open(MANIFEST))
+        if M.get("class_capacities"):
+            sys.exit("Enrollment data is already seeded.")
+        n = len(M["students"])
+        seed_enrollment(api, M, date.fromisoformat(a.today), lambda: json.dump(M, open(MANIFEST, "w"), indent=1))
+        print(f"added: {len(M['students']) - n} students, {len(M['class_capacities'])} class capacities, leavers and spread admissions")
         return
     if os.path.exists(MANIFEST):
         sys.exit("demo_manifest.json exists - demo data is already seeded. Run with --remove first.")

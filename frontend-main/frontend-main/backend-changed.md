@@ -298,6 +298,45 @@ No schema change.
 
 ---
 
+## 2026-12-13 — Management enrollment analytics (Super Admin: "Analytics & Forecasting → Enrollment")
+
+**Approved by:** developer (pallasuhaas) — "go ahead with capacity included and test end to end" (leaving reasons as proposed)
+**Branch:** `feat/management-enrollment-analytics`
+
+### student-info-service
+| File | Change |
+|------|--------|
+| `data/model/Student.java`, new `ExitReason.java` | New columns `exit_date` and `exit_reason` (varchar: TRANSFERRED, RELOCATED, FEE_ISSUES, ACADEMIC, OTHER). They are set only when a student leaves; `PUT` does not change them. |
+| `service/StudentService.java`, `controllers/StudentController.java` | `POST /api/students/{id}/exit` takes body `{exitDate, exitReason}`. It applies only to an ACTIVE student (409 otherwise). The date may not be in the future or before admission (400). The status becomes TRANSFERRED for the TRANSFERRED reason and INACTIVE for any other. `POST /{id}/readmit` takes a student who left back to ACTIVE and clears both fields; other statuses get 409. `GET /api/students/left` lists students who left, most recent first. Status changes stay consistent whichever endpoint makes them. Setting INACTIVE or TRANSFERRED without an exit records today's date. Restoring an archived student who had left returns them to their left status, not ACTIVE. Creating a student as ACTIVE ignores any exit fields sent. |
+| new `data/model/ClassCapacity.java`, `ClassCapacityRepository`, `ClassCapacityService`, `ClassCapacityController` | Table `class_capacity`, unique on (grade, section). `GET/POST /api/class-capacities` and `GET/PUT/DELETE /api/class-capacities/{id}`. Grade is a 1–2 digit number, stored without leading zeros. Section is upper-cased. Capacity is 1–200. A duplicate class gets 409. |
+| new `analytics/EnrollmentAnalytics*.java` | `GET /api/analytics/enrollment?academicYear=&asOf=`, read-only. A malformed year, or one that hasn't started, gets 400. **Definitions:** archived students are excluded. "On the roll" on a day = admitted by then and not yet left. Retention = the share of students on the roll on 31 March before the year who are still on it. Class flags: OVER (above 100%), FULL (100%), UNDER (below 60%), OK, or NO_CAPACITY. Classes use each student's current grade and section, because grade history isn't stored. |
+
+### Frontend
+* **Admin portal, Students page:**
+  * A **Left** action on each student opens a dialog for the leaving date and reason.
+  * New **🚪 Left / Transferred** tab, with Re-admit, and a new **🏫 Class Capacity** tab to set seats per class or add a class (`pages/StudentLifecycle.jsx`).
+  * The Student List, the dashboard count and broadcasts now include only ACTIVE students.
+  * The academic year label is computed from the date instead of hard-coded "2025–26".
+  * The Vite proxy adds `/api/class-capacities`.
+* **Management portal:**
+  * New **Enrollment Analytics** page with Overview, Class Strength, and Leavers & Retention tabs, plus CSV exports.
+  * The Executive Dashboard's Total Students card uses the new endpoint.
+  * Charts gain whole-number axes, an option to turn off line end labels, and a new `StackBars` component.
+  * The Vite proxy adds `/api/analytics/enrollment`.
+
+### Demo data
+* `tools/demo-data/seed_demo_data.py --add-enrollment-data` adds to an existing demo seed:
+  * 18 students admitted during 2026-27.
+  * 14 existing students re-dated into the 2025-26 intake.
+  * 11 leavers with reasons: 3 in 2025-26 and 8 in 2026-27.
+  * A capacity for every demo class.
+* A fresh seed includes all of this, and `--remove` deletes it.
+
+**Database:** new table `class_capacity` and new columns `student.exit_date` and `student.exit_reason`, created by `ddl-auto=update`. The demo data is already seeded in the local `school_hub` DB.
+**Action needed:** restart student-info-service and both dev servers (admin, management).
+
+---
+
 ## Future Change Requests
 
 All future changes to any backend repo must be logged here with:

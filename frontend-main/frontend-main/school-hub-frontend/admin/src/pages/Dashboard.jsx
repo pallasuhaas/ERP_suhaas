@@ -34,7 +34,7 @@ export default function Dashboard({ onNavigate }) {
       getRoutes().catch(() => []),
       getAllTickets().catch(() => null),
     ]).then(([students, invoices, vehicles, routes, tickets]) => {
-      const activeStudents = students.filter(s => s.status !== 'ARCHIVED')
+      const activeStudents = students.filter(s => s.status === 'ACTIVE')   // excludes left/transferred and archived
       const collected = invoices
         .filter(i => i.status === 'PAID')
         .reduce((s, i) => s + (i.totalAmount || 0), 0)
@@ -73,7 +73,7 @@ export default function Dashboard({ onNavigate }) {
       <div className="page-header">
         <div>
           <div className="page-title">Good morning, Admin 👋</div>
-          <div className="page-sub">School Hub · AY 2025–26 · {today}</div>
+          <div className="page-sub">School Hub · AY {(() => { const t = new Date(), y = t.getMonth() >= 3 ? t.getFullYear() : t.getFullYear() - 1; return `${y}–${String((y + 1) % 100).padStart(2, '0')}` })()} · {today}</div>
         </div>
       </div>
 
