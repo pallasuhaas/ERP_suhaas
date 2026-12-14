@@ -78,9 +78,9 @@ export default function Communication() {
     try {
       let studentIds = []
       if (broadcastForm.target === 'all') {
-        studentIds = students.filter(s => s.status !== 'ARCHIVED').map(s => s.studentId)
+        studentIds = students.filter(s => s.status === 'ACTIVE').map(s => s.studentId)   // broadcasts go to students on the roll only
       } else if (broadcastForm.target === 'grade' && broadcastForm.gradeLevel) {
-        studentIds = students.filter(s => String(s.gradeLevel) === broadcastForm.gradeLevel && s.status !== 'ARCHIVED').map(s => s.studentId)
+        studentIds = students.filter(s => String(s.gradeLevel) === broadcastForm.gradeLevel && s.status === 'ACTIVE').map(s => s.studentId)
       } else if (broadcastForm.target === 'student' && broadcastForm.studentId) {
         studentIds = [Number(broadcastForm.studentId)]
       }

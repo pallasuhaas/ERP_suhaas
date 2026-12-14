@@ -21,13 +21,19 @@ public class VehicleService {
     private final StudentTransportAssignmentRepository assignmentRepository;
     private final VehicleTrackingRepository trackingRepository;
     private final TransportRouteRepository routeRepository;
+    private final VehicleExpenseRepository expenseRepository;
+    private final IncidentRepository incidentRepository;
 
     public VehicleService(VehicleRepository vehicleRepository,
                           DriverRepository driverRepository,
                           TripSessionRepository tripRepository,
                           StudentTransportAssignmentRepository assignmentRepository,
                           VehicleTrackingRepository trackingRepository,
-                          TransportRouteRepository routeRepository) {
+                          TransportRouteRepository routeRepository,
+                          VehicleExpenseRepository expenseRepository,
+                          IncidentRepository incidentRepository) {
+        this.expenseRepository = expenseRepository;
+        this.incidentRepository = incidentRepository;
         this.vehicleRepository = vehicleRepository;
         this.driverRepository = driverRepository;
         this.tripRepository = tripRepository;
@@ -93,6 +99,8 @@ public class VehicleService {
         users.put("student assignment", assignmentRepository.countByVehicleVehicleId(id));
         users.put("trip", tripRepository.countByVehicleVehicleId(id));
         users.put("tracking record", trackingRepository.countByVehicleVehicleId(id));
+        users.put("expense record", expenseRepository.countByVehicleVehicleId(id));
+        users.put("incident", incidentRepository.countByVehicleVehicleId(id));
         blockIfUsed("Vehicle", users);
         vehicleRepository.deleteById(id);
     }

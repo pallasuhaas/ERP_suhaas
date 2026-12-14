@@ -3,6 +3,8 @@ package com.studenthub.student_info_service.service;
 import com.studenthub.student_info_service.exception.ResourceNotFoundException;
 import com.studenthub.student_info_service.data.model.Student;
 import com.studenthub.student_info_service.data.model.StudentStatus;
+import com.studenthub.student_info_service.data.model.ExitReason;
+import java.time.LocalDate;
 import com.studenthub.student_info_service.client.CrossServiceRecords;
 import com.studenthub.student_info_service.data.repository.*;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,7 +60,20 @@ public class StudentService {
 
     public Student createStudent(Student student) {
         ensureAdmissionNumberFree(student, null);
+        normaliseNew(student);
         return repository.save(student);
+    }
+
+    /** A new student is active unless the client says otherwise; exit fields only make sense for one who left. */
+    private static void normaliseNew(Student s) {
+        if (s.getStatus() == null || s.getStatus() == StudentStatus.ACTIVE || s.getStatus() == StudentStatus.ARCHIVED) {
+            if (s.getStatus() == null) s.setStatus(StudentStatus.ACTIVE);
+            if (s.getStatus() == StudentStatus.ACTIVE) { s.setExitDate(null); s.setExitReason(null); }
+        } else {
+            StudentStatus target = s.getStatus();
+            s.setStatus(StudentStatus.ACTIVE);
+            applyStatus(s, target);
+        }
     }
 
     // BUG-009: clear 409 instead of a raw unique-constraint 500
@@ -89,6 +104,7 @@ public class StudentService {
                 continue;
             }
             try {
+                normaliseNew(student);
                 saved.add(repository.save(student));
             } catch (DataIntegrityViolationException | jakarta.validation.ConstraintViolationException e) {
                 // duplicate, or a row that breaks a validation rule (e.g. future DOB): skip it, keep the rest
@@ -110,15 +126,85 @@ public class StudentService {
         existing.setAdmissionDate(updated.getAdmissionDate());
         existing.setGradeLevel(updated.getGradeLevel());
         existing.setSection(updated.getSection());
-        if (updated.getStatus() != null) existing.setStatus(updated.getStatus());
+        // exitDate / exitReason are deliberately not copied: they change only through markLeft / readmit / status
+        if (updated.getStatus() != null && updated.getStatus() != existing.getStatus()) applyStatus(existing, updated.getStatus());
 
         return repository.save(existing);
     }
 
     public Student updateStatus(Long id, StudentStatus status) {
         Student s = getStudentById(id);
-        s.setStatus(status);
+        applyStatus(s, status);
         return repository.save(s);
+    }
+
+    /**
+     * Keeps status and the exit fields consistent, whichever endpoint changes the status:
+     *  - ACTIVE on an archived student who had left -> back to INACTIVE/TRANSFERRED (restore undoes the archive only)
+     *  - ACTIVE otherwise                          -> on the roll again, exit fields cleared (re-admission)
+     *  - INACTIVE / TRANSFERRED without an exit    -> exit recorded as today (reason TRANSFERRED or OTHER)
+     *  - ARCHIVED                                  -> exit fields kept, so a restore returns the student as they were
+     */
+    private static void applyStatus(Student s, StudentStatus target) {
+        if (target == StudentStatus.ACTIVE) {
+            if (s.getStatus() == StudentStatus.ARCHIVED && s.getExitDate() != null) {
+                s.setStatus(leftStatus(s.getExitReason()));
+                return;
+            }
+            s.setExitDate(null);
+            s.setExitReason(null);
+        } else if (target == StudentStatus.INACTIVE || target == StudentStatus.TRANSFERRED) {
+            if (s.getExitDate() == null) {
+                s.setExitDate(LocalDate.now());
+                s.setExitReason(target == StudentStatus.TRANSFERRED ? ExitReason.TRANSFERRED : ExitReason.OTHER);
+            }
+        }
+        s.setStatus(target);
+    }
+
+    private static StudentStatus leftStatus(ExitReason reason) {
+        return reason == ExitReason.TRANSFERRED ? StudentStatus.TRANSFERRED : StudentStatus.INACTIVE;
+    }
+
+    /** Records that an active student left the school on exitDate for exitReason. */
+    public Student markLeft(Long id, LocalDate exitDate, ExitReason exitReason) {
+        Student s = getStudentById(id);
+        if (s.getStatus() != StudentStatus.ACTIVE) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Only an active student can be marked as left (this student is " + s.getStatus() + ").");
+        }
+        if (exitDate == null || exitReason == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Leaving date and reason are required.");
+        }
+        if (exitDate.isAfter(LocalDate.now())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Leaving date cannot be in the future.");
+        }
+        if (s.getAdmissionDate() != null && exitDate.isBefore(s.getAdmissionDate())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Leaving date cannot be before the admission date (" + s.getAdmissionDate() + ").");
+        }
+        s.setExitDate(exitDate);
+        s.setExitReason(exitReason);
+        s.setStatus(leftStatus(exitReason));
+        return repository.save(s);
+    }
+
+    /** Puts a student who left back on the roll (clears the leaving date and reason). */
+    public Student readmit(Long id) {
+        Student s = getStudentById(id);
+        if (s.getStatus() != StudentStatus.INACTIVE && s.getStatus() != StudentStatus.TRANSFERRED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Only a student who has left can be re-admitted (this student is " + s.getStatus() + ").");
+        }
+        applyStatus(s, StudentStatus.ACTIVE);
+        return repository.save(s);
+    }
+
+    public List<Student> getLeftStudents() {
+        List<Student> left = new ArrayList<>(repository.findByStatus(StudentStatus.INACTIVE));
+        left.addAll(repository.findByStatus(StudentStatus.TRANSFERRED));
+        left.sort(java.util.Comparator.comparing(Student::getExitDate, java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder())));
+        return left;
     }
 
     public List<Student> getArchivedStudents() {

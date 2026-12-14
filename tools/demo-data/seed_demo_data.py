@@ -1,0 +1,512 @@
+#!/usr/bin/env python3
+"""
+Demo data for the SchoolHub admin + management portals (Vidyaverse).
+
+Creates, through the normal REST APIs (so every validation rule applies):
+  - 60 students (grades 1-10, sections A/B) with a guardian each (phone = parent-portal login)
+  - fee structures for academic year 2026-27 (tuition per term, books, lab, transport, food)
+  - discount policies (sibling / merit / staff child / need-based) applied to some tuition invoices
+  - invoices for every student, and payments with a realistic mix of early, on-time, late,
+    partial and overdue behaviour, up to "today"
+  - 3 vehicles + 3 routes with stops, ~36 students assigned to transport
+  - transport operations since June: school-day trips (route B often late), pickup/drop records for the last
+    15 school days, weekly fuel fills + servicing/repairs/insurance, 14 incidents, live GPS pings
+  - a dozen support tickets in different states
+  - enrollment: 18 more students admitted across this year, 14 re-dated into last year's intake, 11 leavers
+    (3 last year, 8 this year) with reasons, and a capacity for every demo class (a few full, one over, some under-filled)
+
+Everything created is recorded in demo_manifest.json next to this script, so it can be removed cleanly:
+
+    python seed_demo_data.py            # create
+    python seed_demo_data.py --remove   # delete everything this script created
+    python seed_demo_data.py --add-transport-ops   # add the transport operations to an older demo seed
+    python seed_demo_data.py --add-enrollment-data # add admissions/leavers/class capacities to an older demo seed
+
+Service URLs default to the local dev ports; override with --student/--payment/--transport/--notification.
+Run it once: it refuses to seed again while a manifest exists (use --remove first).
+"""
+import argparse, json, os, random, sys, urllib.error, urllib.request
+from datetime import date, datetime, timedelta
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MANIFEST = os.path.join(HERE, "demo_manifest.json")
+AY = "2026-27"
+TERMS = [date(2026, 4, 15), date(2026, 7, 15), date(2026, 10, 15), date(2027, 1, 15)]
+FIRST = ["Aarav", "Vivaan", "Aditya", "Vihaan", "Arjun", "Sai", "Reyansh", "Krishna", "Ishaan", "Shaurya",
+         "Ananya", "Diya", "Aadhya", "Saanvi", "Myra", "Anika", "Navya", "Ira", "Kiara", "Meera",
+         "Rohan", "Kabir", "Dev", "Yash", "Aryan", "Riya", "Tara", "Nisha", "Pooja", "Sneha"]
+LAST = ["Sharma", "Verma", "Reddy", "Nair", "Iyer", "Patel", "Gupta", "Rao", "Menon", "Kulkarni",
+        "Joshi", "Singh", "Das", "Pillai", "Bhat", "Chopra", "Mehta", "Naidu", "Shetty", "Kapoor"]
+PARENT_FIRST_M = ["Rajesh", "Suresh", "Anil", "Vikram", "Manoj", "Prakash", "Sanjay", "Ravi", "Kiran", "Deepak"]
+PARENT_FIRST_F = ["Lakshmi", "Priya", "Kavitha", "Sunita", "Anjali", "Deepa", "Rekha", "Swati", "Meena", "Geeta"]
+TICKET_CATS = ["Fee Payment", "Transport / Bus", "Account Access", "School Communication", "Other"]
+# seats per demo vehicle: A (20 riders) healthy, B (10 riders) full but often late, C (6 riders) under-filled
+DEMO_CAPACITY = {"DEMO-KA01-4521": 24, "DEMO-KA01-7834": 12, "DEMO-KA05-1190": 14}
+# per route letter: share of trips that run late, extra litres per fill, typical GPS spot (lat, lng) and live status
+ROUTE_OPS = {"A": {"late": 0.06, "litres": (55, 70), "pos": (13.0358, 77.5970), "live": "EN_ROUTE"},
+             "B": {"late": 0.38, "litres": (48, 62), "pos": (12.9569, 77.7011), "live": "DELAYED"},
+             "C": {"late": 0.04, "litres": (28, 38), "pos": (12.9063, 77.5857), "live": "ARRIVED"}}
+HOLIDAYS = {date(2026, 8, 15), date(2026, 10, 2)} | {date(2026, 10, 19) + timedelta(days=i) for i in range(5)}
+
+
+class Api:
+    def __init__(self, urls):
+        self.u = urls
+
+    def call(self, method, svc, path, body=None):
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(self.u[svc] + path, data=data, method=method,
+                                     headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                raw = r.read().decode()
+                return r.status, (json.loads(raw) if raw else None)
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode()[:300]
+
+    def ok(self, method, svc, path, body=None):
+        s, b = self.call(method, svc, path, body)
+        if s >= 300:
+            sys.exit(f"\n{method} {svc}{path} failed: {s} {b}")
+        return b
+
+
+def seed(api, n_students, today):
+    rnd = random.Random(2026)
+    M = {k: [] for k in ["students", "fee_structures", "discounts", "invoices", "transactions",
+                         "vehicles", "routes", "assignments", "tickets"]}
+    def save():
+        json.dump(M, open(MANIFEST, "w"), indent=1)
+
+    # ── students + guardians ──
+    print("students ", end="", flush=True)
+    students = []
+    for k in range(n_students):
+        grade = k % 10 + 1
+        first, last = rnd.choice(FIRST), rnd.choice(LAST)
+        birth = date(2026 - (grade + 5), rnd.randint(1, 12), rnd.randint(1, 28))
+        admitted_this_year = k % 12 == 0
+        admitted = (date(2026, rnd.randint(4, 6), rnd.randint(1, 28)) if admitted_this_year
+                    else date(rnd.randint(max(2018, birth.year + 4), 2025), rnd.choice([4, 5, 6]), rnd.randint(1, 28)))
+        s = api.ok("POST", "student", "/api/students", {
+            "firstName": first, "lastName": last, "dateOfBirth": birth.isoformat(),
+            "gender": "Male" if first in FIRST[:10] + FIRST[20:25] else "Female",
+            "admissionNumber": f"DEMO{AY[2:4]}{k + 1:03d}", "admissionDate": admitted.isoformat(),
+            "gradeLevel": str(grade), "section": "A" if k % 20 < 10 else "B"})
+        M["students"].append(s["studentId"])
+        mother = k % 3 != 0
+        api.ok("POST", "student", f"/api/guardians/student/{s['studentId']}", {
+            "fullName": f"{rnd.choice(PARENT_FIRST_F if mother else PARENT_FIRST_M)} {last}",
+            "relationship": "Mother" if mother else "Father", "phone": f"70420{k + 1:05d}"})
+        students.append({**s, "grade": grade})
+        print(".", end="", flush=True)
+    save()
+
+    # ── fee structures ──
+    print("\nfee structures ", end="", flush=True)
+    fs = {}
+    def structure(key, grade, fee_type, amount, due):
+        b = api.ok("POST", "payment", "/api/fee-structures", {"academicYear": AY, "gradeLevel": grade, "feeType": fee_type,
+                                                           "amount": amount, "dueDate": due.isoformat(), "recurring": fee_type in ("TUITION", "TRANSPORT", "FOOD")})
+        M["fee_structures"].append(b["feeStructureId"]); fs[key] = b
+    for g in range(1, 11):
+        term_fee = 12000 if g <= 5 else 15000 if g <= 8 else 18000
+        for t, due in enumerate(TERMS):
+            structure(("TUITION", g, t), str(g), "TUITION", term_fee, due)
+        structure(("BOOKS", g), str(g), "BOOKS", 3000 + 200 * g, date(2026, 5, 10))
+        if g >= 6:
+            structure(("LAB", g), str(g), "LAB", 2500, date(2026, 8, 1))
+    for t, due in enumerate(TERMS):
+        structure(("TRANSPORT", t), "ALL", "TRANSPORT", 4500, due)
+        structure(("FOOD", t), "ALL", "FOOD", 6000, due)
+    print(len(fs)); save()
+
+    # ── discount policies ──
+    pol = {}
+    for crit, name, pct in [("SIBLING", "Sibling discount", 10), ("MERIT", "Merit scholarship", 25),
+                            ("STAFF_CHILD", "Staff child concession", 50), ("OTHER", "Need-based support", 15)]:
+        b = api.ok("POST", "payment", "/api/discount-policies", {"name": f"{name} {AY}", "criteria": crit, "discountPercentage": pct,
+                                                              "validFrom": "2026-04-01", "validTo": "2027-03-31"})
+        M["discounts"].append(b["discountId"]); pol[crit] = b
+    save()
+
+    # ── who gets what ──
+    ids = [s["studentId"] for s in students]
+    shuffled = ids[:]; rnd.shuffle(shuffled)
+    discount_of = {}
+    for sid in shuffled[:8]: discount_of[sid] = "SIBLING"
+    for sid in shuffled[8:12]: discount_of[sid] = "MERIT"
+    for sid in shuffled[12:14]: discount_of[sid] = "STAFF_CHILD"
+    for sid in shuffled[14:17]: discount_of[sid] = "OTHER"
+    transport_kids = set(shuffled[5:41])            # 36 on the bus
+    food_kids = set(shuffled[30:45])                # 15 on the meal plan
+    profile = {}                                    # payment behaviour
+    for sid in ids:
+        x = rnd.random()
+        profile[sid] = "early" if x < 0.40 else "ontime" if x < 0.75 else "late" if x < 0.92 else "defaulter"
+
+    modes = ["UPI"] * 9 + ["CARD"] * 4 + ["BANK_TRANSFER"] * 4 + ["CASH"] * 3
+
+    def pay(inv, sid):
+        """Decide whether/when this invoice was paid, record the payments, set the invoice status."""
+        due = date.fromisoformat(inv["dueDate"]); total = inv["totalAmount"]; p = profile[sid]
+        if p == "early":     when = due - timedelta(days=rnd.randint(7, 20))
+        elif p == "ontime":  when = due - timedelta(days=rnd.randint(0, 6))
+        elif p == "late":    when = due + timedelta(days=rnd.randint(4, 45))
+        else:                when = due + timedelta(days=rnd.randint(20, 80)) if rnd.random() < 0.35 else None
+        if when is None or when > today:
+            if p == "defaulter" and due < today and rnd.random() < 0.6:      # a failed attempt
+                t = api.ok("POST", "payment", f"/api/payment-transactions?invoiceId={inv['invoiceId']}", {
+                    "paymentDate": min(today, due + timedelta(days=3)).isoformat(), "paymentMode": "CARD",
+                    "amountPaid": total, "referenceNumber": f"DEMO-FAIL-{inv['invoiceId']}", "status": "FAILURE"})
+                M["transactions"].append(t["transactionId"])
+            return
+        partial = p in ("late", "defaulter") and rnd.random() < 0.25
+        amount = round(total * 0.5, 2) if partial else total
+        t = api.ok("POST", "payment", f"/api/payment-transactions?invoiceId={inv['invoiceId']}", {
+            "paymentDate": when.isoformat(), "paymentMode": rnd.choice(modes), "amountPaid": amount,
+            "referenceNumber": f"DEMO-{inv['invoiceId']}", "status": "SUCCESS"})
+        M["transactions"].append(t["transactionId"])
+        api.ok("PUT", "payment", f"/api/fee-invoices/{inv['invoiceId']}", {
+            "invoiceDate": inv["invoiceDate"], "dueDate": inv["dueDate"], "totalAmount": total,
+            "discountApplied": inv["discountApplied"], "status": "PARTIAL" if partial else "PAID"})
+
+    # ── invoices + payments ──
+    print("invoices + payments ", end="", flush=True)
+    for s in students:
+        sid, g = s["studentId"], s["grade"]
+        lines = [(fs[("TUITION", g, t)], discount_of.get(sid)) for t in range(4)] + [(fs[("BOOKS", g)], None)]
+        if g >= 6: lines.append((fs[("LAB", g)], None))
+        if sid in transport_kids: lines += [(fs[("TRANSPORT", t)], None) for t in range(4)]
+        if sid in food_kids: lines += [(fs[("FOOD", t)], None) for t in range(4)]
+        for structure_, crit in lines:
+            due = date.fromisoformat(structure_["dueDate"])
+            q = f"studentId={sid}&feeStructureId={structure_['feeStructureId']}" + (f"&discountId={pol[crit]['discountId']}" if crit else "")
+            inv = api.ok("POST", "payment", f"/api/fee-invoices?{q}", {
+                "invoiceDate": (due - timedelta(days=20)).isoformat(), "dueDate": due.isoformat(), "status": "UNPAID"})
+            M["invoices"].append(inv["invoiceId"])
+            if due - timedelta(days=20) <= today:
+                pay(inv, sid)
+        print(".", end="", flush=True)
+    save()
+
+    # ── transport ──
+    print("\ntransport ", end="", flush=True)
+    routes = []
+    for reg, vtype, cap, rname, start, end, stops in [
+        ("DEMO-KA01-4521", "BUS", DEMO_CAPACITY["DEMO-KA01-4521"], "Demo Route A - North", "Hebbal", "School Main Gate", ["Hebbal", "RT Nagar", "Mekhri Circle", "Sadashivanagar"]),
+        ("DEMO-KA01-7834", "VAN", DEMO_CAPACITY["DEMO-KA01-7834"], "Demo Route B - East", "Whitefield", "School Main Gate", ["Whitefield", "Marathahalli", "HAL", "Indiranagar"]),
+        ("DEMO-KA05-1190", "VAN", DEMO_CAPACITY["DEMO-KA05-1190"], "Demo Route C - South", "Jayanagar", "School Side Gate", ["Jayanagar 4th Block", "JP Nagar", "BTM Layout"])]:
+        v = api.ok("POST", "transport", "/api/vehicles", {"registrationNumber": reg, "vehicleType": vtype, "capacity": cap, "status": "ACTIVE"})
+        M["vehicles"].append(v["vehicleId"])
+        r = api.ok("POST", "transport", f"/api/transport-routes?vehicleId={v['vehicleId']}",
+                   {"routeName": rname, "startPoint": start, "endPoint": end, "distanceKm": rnd.randint(8, 22), "estimatedTimeMinutes": rnd.randint(35, 70)})
+        M["routes"].append(r["routeId"])
+        for i, stop in enumerate(stops, 1):
+            api.ok("POST", "transport", f"/api/route-stops/route/{r['routeId']}", {"stopName": stop, "sequenceOrder": i})
+        routes.append((r, v, stops))
+    for k, sid in enumerate(sorted(transport_kids)):
+        r, v, stops = routes[0] if k < 20 else routes[1] if k < 30 else routes[2]
+        a = api.ok("POST", "transport", f"/api/transport-assignments?studentId={sid}&routeId={r['routeId']}&vehicleId={v['vehicleId']}",
+                   {"pickupPoint": rnd.choice(stops), "dropPoint": r["endPoint"], "effectiveFrom": "2026-06-01"})
+        M["assignments"].append(a["assignmentId"])
+    save()
+    seed_transport_ops(api, M, today, save)
+    seed_enrollment(api, M, today, save)
+
+    # ── tickets ──
+    print("tickets", flush=True)
+    for k in range(12):
+        sid = shuffled[k * 3]
+        cat = TICKET_CATS[k % len(TICKET_CATS)]
+        t = api.ok("POST", "notification", f"/api/tickets/student/{sid}", {
+            "parentName": "Demo Parent", "category": cat, "subject": f"{cat} query",
+            "description": "Demo ticket created by seed_demo_data.py"})
+        M["tickets"].append(t["ticketId"])
+        state = ["OPEN", "OPEN", "IN_PROGRESS", "RESOLVED", "RESOLVED", "CLOSED"][k % 6]
+        if state != "OPEN":
+            api.ok("POST", "notification", f"/api/tickets/{t['ticketId']}/replies",
+                   {"senderType": "ADMIN", "senderName": "School Admin", "content": "We are looking into this."})
+        if state in ("RESOLVED", "CLOSED"):
+            api.ok("PATCH", "notification", f"/api/tickets/{t['ticketId']}/status?status={state}")
+    save()
+    return M
+
+
+def seed_transport_ops(api, M, today, save):
+    """Trips (on time / late), pickup records, fuel & running costs, incidents and live GPS pings for the demo routes."""
+    rnd = random.Random(7)
+    now = datetime.now().replace(microsecond=0)
+    iso = lambda d: d.isoformat(timespec="seconds")
+    for k in ("trips", "trip_statuses", "expenses", "incidents", "pings"):
+        M.setdefault(k, [])
+
+    routes = [api.ok("GET", "transport", f"/api/transport-routes/{rid}") for rid in M["routes"]]
+    assignments = api.ok("GET", "transport", "/api/transport-assignments")
+    ops = []
+    for r in routes:
+        letter = r["routeName"].split("Demo Route ")[1][0]
+        v = r["vehicle"]
+        if DEMO_CAPACITY.get(v["registrationNumber"]) not in (None, v["capacity"]):     # older seeds used 40/32-seat buses
+            v = api.ok("PUT", "transport", f"/api/vehicles/{v['vehicleId']}", {
+                "registrationNumber": v["registrationNumber"], "capacity": DEMO_CAPACITY[v["registrationNumber"]],
+                "vehicleType": "BUS" if letter == "A" else "VAN", "status": v["status"]})
+        riders = [a["studentId"] for a in assignments if (a.get("route") or {}).get("routeId") == r["routeId"]]
+        ops.append((letter, r, v, riders))
+
+    # ── trips + pickup records ──
+    days = [today - timedelta(days=i) for i in range((today - date(2026, 6, 1)).days + 1)]
+    days = sorted(d for d in days if d.weekday() < 5 and d not in HOLIDAYS)
+    recent = set(days[-15:])
+    print(f"trips ({len(days)} school days) ", end="", flush=True)
+    for d in days:
+        for letter, r, v, riders in ops:
+            est = r.get("estimatedTimeMinutes") or 45
+            for trip_type, hh, mm in (("PICKUP", 7, 0), ("DROPOFF", 15, 30)):
+                start = datetime(d.year, d.month, d.day, hh, mm) + timedelta(minutes=rnd.randint(0, 6))
+                late = rnd.random() < ROUTE_OPS[letter]["late"]
+                end = start + timedelta(minutes=max(10, est + (rnd.randint(11, 35) if late else rnd.randint(-8, 8))))
+                if end <= now:
+                    body = {"tripDate": d.isoformat(), "tripType": trip_type, "status": "COMPLETED", "startTime": iso(start), "endTime": iso(end)}
+                elif start <= now:
+                    body = {"tripDate": d.isoformat(), "tripType": trip_type, "status": "IN_PROGRESS", "startTime": iso(start)}
+                else:
+                    body = {"tripDate": d.isoformat(), "tripType": trip_type, "status": "SCHEDULED"}
+                t = api.ok("POST", "transport", f"/api/trip-sessions?vehicleId={v['vehicleId']}&routeId={r['routeId']}", body)
+                M["trips"].append(t["tripId"])
+                if d in recent and body["status"] != "SCHEDULED":
+                    for sid in riders:
+                        missed = rnd.random() < (0.07 if letter == "B" else 0.02)
+                        st = {"pickupStatus": "MISSED" if missed else "PICKED_UP",
+                              "dropoffStatus": "MISSED" if missed else ("DROPPED_OFF" if body["status"] == "COMPLETED" else "PENDING")}
+                        if not missed:
+                            st["pickupTime"] = iso(start + timedelta(minutes=rnd.randint(2, max(3, est // 2))))
+                            if body["status"] == "COMPLETED":
+                                st["dropoffTime"] = iso(end)
+                        s = api.ok("POST", "transport", f"/api/student-trip-status?studentId={sid}&tripId={t['tripId']}", st)
+                        M["trip_statuses"].append(s["statusId"])
+        if d.day == 1 or d == days[-1]:
+            print(".", end="", flush=True)
+    save()
+
+    # ── running costs ──
+    print("\nexpenses ", end="", flush=True)
+    def expense(v, d, category, amount, **extra):
+        if d > today:
+            return
+        e = api.ok("POST", "transport", f"/api/vehicle-expenses?vehicleId={v['vehicleId']}",
+                   {"expenseDate": d.isoformat(), "category": category, "amount": round(amount, 2), **extra})
+        M["expenses"].append(e["expenseId"])
+    for letter, r, v, riders in ops:
+        odo = {"A": 18400, "B": 31250, "C": 9100}[letter]
+        lo, hi = ROUTE_OPS[letter]["litres"]
+        for d in days:
+            if d.weekday() == 0:                                   # weekly fill on Mondays
+                litres = rnd.uniform(lo, hi); odo += rnd.randint(150, 230) if letter != "C" else rnd.randint(90, 140)
+                expense(v, d, "FUEL", litres * rnd.uniform(94.5, 96.8), litres=round(litres, 1), odometerKm=odo,
+                        vendor={"A": "Indian Oil, Hebbal", "B": "HP, Marathahalli", "C": "Bharat Petroleum, JP Nagar"}[letter])
+        expense(v, date(2026, 6, 5), "INSURANCE", {"A": 32000, "B": 21000, "C": 18000}[letter], vendor="New India Assurance", notes="Annual policy")
+        for d in (date(2026, 7, 13), date(2026, 10, 12)):
+            expense(v, d, "MAINTENANCE", rnd.uniform(6000, 9000), vendor="Authorised service centre", notes="Periodic service")
+    by = {o[0]: o for o in ops}
+    expense(by["A"][2], date(2026, 8, 22), "TYRES", 28400, vendor="MRF Tyres", notes="2 rear tyres")
+    expense(by["B"][2], date(2026, 9, 16), "REPAIR", 18750, vendor="Sri Sai Motors", notes="Clutch plate after breakdown")
+    expense(by["B"][2], date(2026, 11, 18), "REPAIR", 3900, vendor="Roadside assistance", notes="Puncture + tow")
+    expense(by["A"][2], date(2026, 11, 9), "REPAIR", 4600, vendor="Sri Sai Motors", notes="Door sensor")
+    expense(by["C"][2], date(2026, 11, 20), "REPAIR", 3200, vendor="Auto Electricals", notes="AC blower")
+    save()
+
+    # ── incidents ──
+    print("incidents ", end="", flush=True)
+    for when, letter, kind, sev, text, resolve_after_h in [
+        ("2026-06-18T08:10", "B", "DELAY", "LOW", "Traffic jam at Marathahalli bridge, 25 min late", 1),
+        ("2026-07-07T07:40", "B", "DELAY", "MEDIUM", "Waterlogging on Outer Ring Road", 3),
+        ("2026-07-22T15:50", "A", "STUDENT_BEHAVIOUR", "LOW", "Two students arguing on the bus", 20),
+        ("2026-08-12T07:55", "A", "ACCIDENT", "MEDIUM", "Minor scrape with an auto at RT Nagar, no injuries", 26),
+        ("2026-08-28T16:05", "C", "MEDICAL", "MEDIUM", "Student felt unwell; parent informed and picked up", 2),
+        ("2026-09-16T07:30", "B", "BREAKDOWN", "HIGH", "Clutch failure near HAL; replacement van sent", 3),
+        ("2026-09-29T08:05", "B", "DELAY", "LOW", "Road works at Indiranagar", 1),
+        ("2026-10-14T15:45", "A", "OTHER", "LOW", "Driver reported faulty door sensor", 48),
+        ("2026-11-04T07:50", "B", "DELAY", "MEDIUM", "Route diversion due to metro work", 6),
+        ("2026-11-11T16:00", "C", "STUDENT_BEHAVIOUR", "LOW", "Seat belt not worn; student counselled", 24),
+        ("2026-11-18T07:35", "B", "BREAKDOWN", "HIGH", "Flat tyre on Whitefield main road", 4),
+        ("2026-11-25T08:00", "A", "DELAY", "LOW", "Late start, driver unwell; spare driver sent", None),
+        ("2026-11-28T15:40", "B", "ACCIDENT", "MEDIUM", "Side mirror broken by a passing truck", None),
+        ("2026-12-01T07:45", "B", "DELAY", "LOW", "Heavy traffic at Marathahalli", None)]:
+        at = datetime.fromisoformat(when)
+        if at > now:
+            continue
+        _, r, v, _ = by[letter]
+        i = api.ok("POST", "transport", f"/api/incidents?vehicleId={v['vehicleId']}&routeId={r['routeId']}",
+                   {"occurredAt": iso(at), "type": kind, "severity": sev, "description": text, "reportedBy": "Driver"})
+        M["incidents"].append(i["incidentId"])
+        if resolve_after_h is not None and at + timedelta(hours=resolve_after_h) <= now:
+            api.ok("PATCH", "transport", f"/api/incidents/{i['incidentId']}/resolve",
+                   {"notes": "Handled by transport desk", "resolvedAt": iso(at + timedelta(hours=resolve_after_h))})
+    save()
+
+    # ── live GPS: a few pings per bus in the last 20 minutes ──
+    print("gps", flush=True)
+    for letter, r, v, riders in ops:
+        lat, lng = ROUTE_OPS[letter]["pos"]
+        for k, mins in enumerate((18, 12, 6, 2)):
+            status = ROUTE_OPS[letter]["live"] if k == 3 else "EN_ROUTE"
+            p = api.ok("POST", "transport", f"/api/vehicle-tracking?vehicleId={v['vehicleId']}", {
+                "timestamp": iso(now - timedelta(minutes=mins)), "latitude": round(lat + 0.004 * k, 6),
+                "longitude": round(lng - 0.003 * k, 6), "tripType": "PICKUP" if now.hour < 12 else "DROPOFF", "status": status})
+            M["pings"].append(p["trackingId"])
+    save()
+
+
+def seed_enrollment(api, M, today, save):
+    """Admissions spread over this year and last, students who left (with reasons) and class capacities."""
+    rnd = random.Random(11)
+    M.setdefault("class_capacities", [])
+    existing = [api.ok("GET", "student", f"/api/students/{sid}") for sid in M["students"]]
+    riders = {a["studentId"] for a in api.ok("GET", "transport", "/api/transport-assignments")}
+
+    def put(s, **changes):
+        body = {k: s[k] for k in ("firstName", "lastName", "dateOfBirth", "gender", "admissionNumber",
+                                  "admissionDate", "gradeLevel", "section", "status")}
+        return api.ok("PUT", "student", f"/api/students/{s['studentId']}", {**body, **changes})
+
+    # ── last year's intake: re-date 14 older students into 2025-26 (spread over the year, most in Apr-Jun) ──
+    print("enrollment: admissions ", end="", flush=True)
+    last_year_dates = [date(2025, 4, 7), date(2025, 4, 21), date(2025, 5, 5), date(2025, 5, 19), date(2025, 6, 2),
+                       date(2025, 6, 10), date(2025, 6, 23), date(2025, 7, 14), date(2025, 8, 11), date(2025, 9, 8),
+                       date(2025, 11, 17), date(2025, 12, 1), date(2026, 1, 12), date(2026, 2, 9)]
+    older = [s for s in existing if s["admissionDate"] < "2026-04-01"]
+    redated = set()
+    for s, d in zip(older[1::3], last_year_dates):
+        put(s, admissionDate=d.isoformat())
+        redated.add(s["studentId"])
+        print(".", end="", flush=True)
+
+    # ── this year's intake: 18 new students across the months so far ──
+    new_dates = [date(2026, 4, 2), date(2026, 4, 6), date(2026, 4, 13), date(2026, 4, 27), date(2026, 5, 4),
+                 date(2026, 5, 18), date(2026, 5, 25), date(2026, 6, 1), date(2026, 6, 8), date(2026, 6, 15),
+                 date(2026, 7, 6), date(2026, 7, 20), date(2026, 8, 17), date(2026, 9, 14), date(2026, 10, 5),
+                 date(2026, 11, 2), date(2026, 11, 23), date(2026, 12, 7)]
+    n0 = len(M["students"])
+    for j, d in enumerate(x for x in new_dates if x <= today):
+        grade = [1, 1, 2, 3, 1, 4, 6, 1, 2, 5, 3, 7, 1, 8, 2, 4, 6, 1][j]
+        first, last = rnd.choice(FIRST), rnd.choice(LAST)
+        s = api.ok("POST", "student", "/api/students", {
+            "firstName": first, "lastName": last,
+            "dateOfBirth": date(2026 - (grade + 5), rnd.randint(1, 12), rnd.randint(1, 28)).isoformat(),
+            "gender": "Male" if first in FIRST[:10] + FIRST[20:25] else "Female",
+            "admissionNumber": f"DEMO{AY[2:4]}{n0 + j + 1:03d}", "admissionDate": d.isoformat(),
+            "gradeLevel": str(grade), "section": "A" if j % 3 else "B", "status": "ACTIVE"})
+        M["students"].append(s["studentId"])
+        api.ok("POST", "student", f"/api/guardians/student/{s['studentId']}", {
+            "fullName": f"{rnd.choice(PARENT_FIRST_F)} {last}", "relationship": "Mother", "phone": f"70420{n0 + j + 1:05d}"})
+        print(".", end="", flush=True)
+    save()
+
+    # ── leavers: 3 last year, 8 this year (students who don't ride the bus, admitted well before) ──
+    print("\nenrollment: leavers ", end="", flush=True)
+    pool = [s for s in existing if s["studentId"] not in riders and s["studentId"] not in redated
+            and s["admissionDate"] < "2025-01-01"]
+    rnd.shuffle(pool)
+    leavers = [(date(2025, 6, 20), "TRANSFERRED"), (date(2025, 11, 14), "RELOCATED"), (date(2026, 2, 27), "FEE_ISSUES"),
+               (date(2026, 5, 29), "TRANSFERRED"), (date(2026, 6, 26), "RELOCATED"), (date(2026, 7, 31), "TRANSFERRED"),
+               (date(2026, 8, 21), "FEE_ISSUES"), (date(2026, 9, 30), "TRANSFERRED"), (date(2026, 10, 16), "ACADEMIC"),
+               (date(2026, 11, 13), "RELOCATED"), (date(2026, 11, 27), "OTHER")]
+    for s, (d, reason) in zip(pool, leavers):
+        if d <= today:
+            api.ok("POST", "student", f"/api/students/{s['studentId']}/exit", {"exitDate": d.isoformat(), "exitReason": reason})
+            print(".", end="", flush=True)
+
+    # ── class capacities: most classes comfortably filled, a few full, one over, a few under-filled ──
+    print("\nenrollment: class capacities", flush=True)
+    on_roll = [s for s in api.ok("GET", "student", "/api/students") if s["status"] == "ACTIVE"]
+    counts = {}
+    for s in on_roll:
+        if s["admissionNumber"].startswith("DEMO") and s.get("section"):
+            key = (str(s["gradeLevel"]), s["section"].upper())
+            counts[key] = counts.get(key, 0) + 1
+    special = {("1", "A"): "over", ("3", "A"): "full", ("6", "B"): "full", ("9", "A"): "full",
+               ("4", "B"): "under", ("8", "B"): "under", ("10", "A"): "under"}
+    for (g, sec), n in sorted(counts.items(), key=lambda kv: (int(kv[0][0]), kv[0][1])):
+        kind = special.get((g, sec), "ok")
+        cap = {"over": max(1, n - 1), "full": n, "under": max(n * 2 + 1, n + 3), "ok": n + 1}[kind]
+        c = api.ok("POST", "student", "/api/class-capacities", {"gradeLevel": g, "section": sec, "capacity": cap})
+        M["class_capacities"].append(c["classCapacityId"])
+    save()
+
+
+def remove(api):
+    if not os.path.exists(MANIFEST):
+        sys.exit("No demo_manifest.json - nothing to remove.")
+    M = json.load(open(MANIFEST))
+    order = [("trip_statuses", "transport", "/api/student-trip-status/"), ("trips", "transport", "/api/trip-sessions/"),
+             ("expenses", "transport", "/api/vehicle-expenses/"), ("incidents", "transport", "/api/incidents/"),
+             ("pings", "transport", "/api/vehicle-tracking/"),
+             ("transactions", "payment", "/api/payment-transactions/"), ("invoices", "payment", "/api/fee-invoices/"),
+             ("discounts", "payment", "/api/discount-policies/"), ("fee_structures", "payment", "/api/fee-structures/"),
+             ("assignments", "transport", "/api/transport-assignments/"), ("routes", "transport", "/api/transport-routes/"),
+             ("vehicles", "transport", "/api/vehicles/"), ("tickets", "notification", "/api/tickets/"),
+             ("class_capacities", "student", "/api/class-capacities/")]
+    failed = {}
+    for key, svc, path in order:
+        bad = [i for i in M.get(key, []) if api.call("DELETE", svc, f"{path}{i}")[0] not in (200, 204, 404)]
+        print(f"{key:15} {len(M.get(key, [])) - len(bad):4} removed" + (f", {len(bad)} failed" if bad else ""))
+        if bad: failed[key] = bad
+    bad = []
+    for sid in M.get("students", []):          # students are soft-deleted: first DELETE archives, second removes
+        s1, _ = api.call("DELETE", "student", f"/api/students/{sid}")
+        s2, b = api.call("DELETE", "student", f"/api/students/{sid}") if s1 == 200 else (s1, None)
+        if s2 not in (200, 404): bad.append(sid)
+    print(f"{'students':15} {len(M.get('students', [])) - len(bad):4} removed" + (f", {len(bad)} kept (still referenced)" if bad else ""))
+    if bad: failed["students"] = bad
+    if failed:
+        json.dump(failed, open(MANIFEST, "w"), indent=1)
+        sys.exit("Some records could not be removed; demo_manifest.json now lists only those.")
+    os.remove(MANIFEST)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--remove", action="store_true", help="delete everything listed in demo_manifest.json")
+    ap.add_argument("--add-transport-ops", action="store_true",
+                    help="add trips, pickups, expenses, incidents and GPS pings to an existing demo seed")
+    ap.add_argument("--add-enrollment-data", action="store_true",
+                    help="add spread admissions, leavers and class capacities to an existing demo seed")
+    ap.add_argument("--students", type=int, default=60)
+    ap.add_argument("--today", default=date.today().isoformat(), help="treat this date as today (payments never go past it)")
+    ap.add_argument("--student", default="http://localhost:8091")
+    ap.add_argument("--payment", default="http://localhost:8092")
+    ap.add_argument("--transport", default="http://localhost:8093")
+    ap.add_argument("--notification", default="http://localhost:8094")
+    a = ap.parse_args()
+    api = Api({"student": a.student, "payment": a.payment, "transport": a.transport, "notification": a.notification})
+    if a.remove:
+        return remove(api)
+    if a.add_transport_ops:
+        if not os.path.exists(MANIFEST):
+            sys.exit("No demo_manifest.json - run the full seed instead.")
+        M = json.load(open(MANIFEST))
+        if M.get("trips"):
+            sys.exit("Transport operations are already seeded.")
+        seed_transport_ops(api, M, date.fromisoformat(a.today), lambda: json.dump(M, open(MANIFEST, "w"), indent=1))
+        print("added: " + ", ".join(f"{len(M[k])} {k}" for k in ("trips", "trip_statuses", "expenses", "incidents", "pings")))
+        return
+    if a.add_enrollment_data:
+        if not os.path.exists(MANIFEST):
+            sys.exit("No demo_manifest.json - run the full seed instead.")
+        M = json.load(open(MANIFEST))
+        if M.get("class_capacities"):
+            sys.exit("Enrollment data is already seeded.")
+        n = len(M["students"])
+        seed_enrollment(api, M, date.fromisoformat(a.today), lambda: json.dump(M, open(MANIFEST, "w"), indent=1))
+        print(f"added: {len(M['students']) - n} students, {len(M['class_capacities'])} class capacities, leavers and spread admissions")
+        return
+    if os.path.exists(MANIFEST):
+        sys.exit("demo_manifest.json exists - demo data is already seeded. Run with --remove first.")
+    M = seed(api, a.students, date.fromisoformat(a.today))
+    print("created: " + ", ".join(f"{len(v)} {k}" for k, v in M.items()))
+    print(f"manifest: {MANIFEST}")
+
+
+if __name__ == "__main__":
+    main()

@@ -65,6 +65,14 @@ public class Student {
     @Column(name = "status", nullable = false, length = 20)
     private StudentStatus status;
 
+    /** Set when the student leaves (status INACTIVE or TRANSFERRED); cleared on re-admission. Not editable via PUT. */
+    @Column(name = "exit_date")
+    private LocalDate exitDate;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "exit_reason", length = 20, columnDefinition = "varchar(20)")
+    private ExitReason exitReason;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 

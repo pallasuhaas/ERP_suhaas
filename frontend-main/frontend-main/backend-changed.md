@@ -249,6 +249,94 @@ Note: guardian phones saved **before** BUG-008b with spaces or `+91` won't match
 
 ---
 
+## 2026-12-01 — Management fee analytics (Super Admin: "Analytics & Forecasting → Fee module")
+
+**Approved by:** developer (pallasuhaas) — "yes go ahead"
+**Branch:** `feat/management-fee-analytics`
+
+### payment-service
+| File | Change |
+|------|--------|
+| new `analytics/FeeAnalyticsController.java` | `GET /api/analytics/fee?academicYear=2026-27&asOf=YYYY-MM-DD` (both optional). Read-only. |
+| new `analytics/FeeAnalyticsService.java`, `analytics/FeeAnalyticsResponse.java` | One response with summary KPIs, monthly expected vs collected, per-category variance, month × category forecast rows, payment timing (early/on-time/late), payment modes, late-payment trend, defaulters, per-student behaviour, and discounts. **Conventions:** an invoice belongs to its fee structure's academic year. target = net payable. collected = the full amount if PAID, otherwise SUCCESS payments. Monthly figures group invoices by **due month**. Projected year-end = collected + remaining × collection rate on fees due so far. |
+
+No schema change.
+
+### Frontend (management portal)
+* Executive Dashboard and Fee Analytics (all 4 tabs) now load real data. New `api/analytics.js` and `components/charts.jsx`. The header shows "● Live data" on those pages and "Data not connected yet" on the others.
+* `vite.config.js`: proxies `/api/analytics/fee` (8092) and `/api/tickets` (8094).
+
+### Demo data
+* `tools/demo-data/seed_demo_data.py` creates 60 demo students (admission no. `DEMO26xxx`), fees, payments, discounts, transport and tickets through the APIs. `--remove` deletes them. `demo_manifest.json` (git-ignored) records the created IDs.
+
+**Action needed:** restart payment-service and the management dev server.
+
+---
+
+## 2026-12-02 — Management transport performance (Super Admin: "Analytics & Forecasting → Transport performance")
+
+**Approved by:** developer (pallasuhaas) — "do the transport performance completely end to end", option "Build them fully"
+**Branch:** `feat/management-transport-analytics`
+
+### transport-service
+| File | Change |
+|------|--------|
+| new `data/model/VehicleExpense.java`, `ExpenseCategory.java`, `VehicleExpenseRepository`, `VehicleExpenseService`, `VehicleExpenseController` | Table `vehicle_expense`. `GET /api/vehicle-expenses[?vehicleId=]`, `GET/PUT/DELETE /api/vehicle-expenses/{id}`, `POST /api/vehicle-expenses?vehicleId=`. Categories: FUEL, MAINTENANCE, REPAIR, TYRES, INSURANCE, OTHER. Amount > 0; date not in the future; `litres` (> 0) only for FUEL; optional odometer, vendor and notes. |
+| new `data/model/Incident.java`, `IncidentType/Severity/Status.java`, `IncidentRepository`, `IncidentService`, `IncidentController` | Table `transport_incident`. `GET /api/incidents`, `POST /api/incidents?vehicleId=&routeId=` (at least one of them), `PUT/DELETE /api/incidents/{id}`, `PATCH /{id}/resolve` (body `{notes, resolvedAt?}`; resolvedAt must fall between the incident and now; resolving twice → 409), `PATCH /{id}/reopen`. |
+| new `analytics/TransportAnalytics*.java` | `GET /api/analytics/transport?academicYear=&asOf=`, read-only. **Definitions:** occupancy = active riders ÷ seats. On time = a COMPLETED trip within the route's estimated time + 10 min. Underperforming = occupancy < 50% or on-time < 80% (with 5+ trips). Opex = vehicle expenses. Month-on-month compares complete months only. Fleet state comes from the latest GPS ping (OFFLINE after 30 min without a ping). |
+| `service/VehicleService.java`, `service/TransportRouteService.java` | BUG-010 delete protection also counts expenses and incidents (vehicle) and incidents (route). |
+
+### Frontend
+* **Admin portal:** Transport gets **⛽ Expenses** and **⚠️ Incidents** tabs (`pages/TransportOps.jsx`) to record, filter, resolve/reopen and delete. The Vite proxy adds `/api/vehicle-expenses` and `/api/incidents`.
+* **Management portal:** Transport Analytics (Route Performance, Fuel & Expense, Incident Review, Live GPS) loads real data. The Vite proxy adds `/api/analytics/transport`.
+
+### Demo data
+* `tools/demo-data/seed_demo_data.py --add-transport-ops` adds trips, pickup records, fuel/maintenance costs, incidents and GPS pings to an existing demo seed. A fresh seed includes them, and `--remove` deletes them.
+
+**Database:** new tables `vehicle_expense` and `transport_incident`, created by `ddl-auto=update`.
+**Action needed:** restart transport-service and both dev servers (admin, management).
+
+---
+
+## 2026-12-13 — Management enrollment analytics (Super Admin: "Analytics & Forecasting → Enrollment")
+
+**Approved by:** developer (pallasuhaas) — "go ahead with capacity included and test end to end" (leaving reasons as proposed)
+**Branch:** `feat/management-enrollment-analytics`
+
+### student-info-service
+| File | Change |
+|------|--------|
+| `data/model/Student.java`, new `ExitReason.java` | New columns `exit_date` and `exit_reason` (varchar: TRANSFERRED, RELOCATED, FEE_ISSUES, ACADEMIC, OTHER). They are set only when a student leaves; `PUT` does not change them. |
+| `service/StudentService.java`, `controllers/StudentController.java` | `POST /api/students/{id}/exit` takes body `{exitDate, exitReason}`. It applies only to an ACTIVE student (409 otherwise). The date may not be in the future or before admission (400). The status becomes TRANSFERRED for the TRANSFERRED reason and INACTIVE for any other. `POST /{id}/readmit` takes a student who left back to ACTIVE and clears both fields; other statuses get 409. `GET /api/students/left` lists students who left, most recent first. Status changes stay consistent whichever endpoint makes them. Setting INACTIVE or TRANSFERRED without an exit records today's date. Restoring an archived student who had left returns them to their left status, not ACTIVE. Creating a student as ACTIVE ignores any exit fields sent. |
+| new `data/model/ClassCapacity.java`, `ClassCapacityRepository`, `ClassCapacityService`, `ClassCapacityController` | Table `class_capacity`, unique on (grade, section). `GET/POST /api/class-capacities` and `GET/PUT/DELETE /api/class-capacities/{id}`. Grade is a 1–2 digit number, stored without leading zeros. Section is upper-cased. Capacity is 1–200. A duplicate class gets 409. |
+| new `analytics/EnrollmentAnalytics*.java` | `GET /api/analytics/enrollment?academicYear=&asOf=`, read-only. A malformed year, or one that hasn't started, gets 400. **Definitions:** archived students are excluded. "On the roll" on a day = admitted by then and not yet left. Retention = the share of students on the roll on 31 March before the year who are still on it. Class flags: OVER (above 100%), FULL (100%), UNDER (below 60%), OK, or NO_CAPACITY. Classes use each student's current grade and section, because grade history isn't stored. |
+
+### Frontend
+* **Admin portal, Students page:**
+  * A **Left** action on each student opens a dialog for the leaving date and reason.
+  * New **🚪 Left / Transferred** tab, with Re-admit, and a new **🏫 Class Capacity** tab to set seats per class or add a class (`pages/StudentLifecycle.jsx`).
+  * The Student List, the dashboard count and broadcasts now include only ACTIVE students.
+  * The academic year label is computed from the date instead of hard-coded "2025–26".
+  * The Vite proxy adds `/api/class-capacities`.
+* **Management portal:**
+  * New **Enrollment Analytics** page with Overview, Class Strength, and Leavers & Retention tabs, plus CSV exports.
+  * The Executive Dashboard's Total Students card uses the new endpoint.
+  * Charts gain whole-number axes, an option to turn off line end labels, and a new `StackBars` component.
+  * The Vite proxy adds `/api/analytics/enrollment`.
+
+### Demo data
+* `tools/demo-data/seed_demo_data.py --add-enrollment-data` adds to an existing demo seed:
+  * 18 students admitted during 2026-27.
+  * 14 existing students re-dated into the 2025-26 intake.
+  * 11 leavers with reasons: 3 in 2025-26 and 8 in 2026-27.
+  * A capacity for every demo class.
+* A fresh seed includes all of this, and `--remove` deletes it.
+
+**Database:** new table `class_capacity` and new columns `student.exit_date` and `student.exit_reason`, created by `ddl-auto=update`. The demo data is already seeded in the local `school_hub` DB.
+**Action needed:** restart student-info-service and both dev servers (admin, management).
+
+---
+
 ## Future Change Requests
 
 All future changes to any backend repo must be logged here with:
