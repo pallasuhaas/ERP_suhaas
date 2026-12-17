@@ -20,6 +20,7 @@ export default defineConfig({
       '/api/analytics/fee':             { target: 'http://localhost:8092', changeOrigin: true },
       '/api/analytics/transport':       { target: 'http://localhost:8093', changeOrigin: true },
       '/api/analytics/enrollment':      { target: 'http://localhost:8091', changeOrigin: true },
+      '/api/analytics/exceptions':      { target: 'http://localhost:8091', changeOrigin: true },
       '/api/vehicles':                  { target: 'http://localhost:8093', changeOrigin: true },
       '/api/drivers':                   { target: 'http://localhost:8093', changeOrigin: true },
       '/api/transport-routes':          { target: 'http://localhost:8093', changeOrigin: true },

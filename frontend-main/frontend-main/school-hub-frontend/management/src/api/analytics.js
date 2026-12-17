@@ -20,6 +20,7 @@ export const getTransportAnalytics = academicYear =>
   req(`/api/analytics/transport${academicYear ? `?academicYear=${encodeURIComponent(academicYear)}` : ''}`)
 export const getEnrollmentAnalytics = academicYear =>
   req(`/api/analytics/enrollment${academicYear ? `?academicYear=${encodeURIComponent(academicYear)}` : ''}`)
+export const getExceptions = () => req('/api/analytics/exceptions')
 export const getStudents    = () => req('/api/students')
 export const getTickets     = () => req('/api/tickets')
 export const getVehicles    = () => req('/api/vehicles')

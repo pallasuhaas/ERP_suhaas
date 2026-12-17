@@ -14,6 +14,8 @@ Creates, through the normal REST APIs (so every validation rule applies):
   - a dozen support tickets in different states
   - enrollment: 18 more students admitted across this year, 14 re-dated into last year's intake, 11 leavers
     (3 last year, 8 this year) with reasons, and a capacity for every demo class (a few full, one over, some under-filled)
+  - exceptions: drivers for 2 of the 3 vehicles, invoices for this year's new admissions (3 left un-invoiced), 2 students
+    without a parent phone, a bus rider who left but is still assigned, a recent failed card payment
 
 Everything created is recorded in demo_manifest.json next to this script, so it can be removed cleanly:
 
@@ -21,6 +23,7 @@ Everything created is recorded in demo_manifest.json next to this script, so it 
     python seed_demo_data.py --remove   # delete everything this script created
     python seed_demo_data.py --add-transport-ops   # add the transport operations to an older demo seed
     python seed_demo_data.py --add-enrollment-data # add admissions/leavers/class capacities to an older demo seed
+    python seed_demo_data.py --add-exceptions-data # add drivers, missing invoices and a few realistic exceptions
 
 Service URLs default to the local dev ports; override with --student/--payment/--transport/--notification.
 Run it once: it refuses to seed again while a manifest exists (use --remove first).
@@ -213,6 +216,7 @@ def seed(api, n_students, today):
     save()
     seed_transport_ops(api, M, today, save)
     seed_enrollment(api, M, today, save)
+    seed_exceptions(api, M, today, save)
 
     # ── tickets ──
     print("tickets", flush=True)
@@ -435,6 +439,100 @@ def seed_enrollment(api, M, today, save):
     save()
 
 
+def seed_exceptions(api, M, today, save):
+    """Tidy the demo so the Exceptions page shows a realistic, short list instead of gaps in the seed itself:
+    drivers for two of the three vehicles, fee invoices for students admitted this year (3 left un-invoiced),
+    two new students without a parent phone, one bus rider who left but is still assigned, one recent failed payment."""
+    rnd = random.Random(23)
+    M.setdefault("drivers", [])
+    students = {s["studentId"]: s for s in api.ok("GET", "student", "/api/students")}
+    demo = [students[i] for i in M["students"] if i in students]
+
+    # ── drivers for routes A and B (route C's van keeps none) ──
+    print("exceptions: drivers ", end="", flush=True)
+    routes = sorted((api.ok("GET", "transport", f"/api/transport-routes/{rid}") for rid in M["routes"]), key=lambda r: r["routeName"])
+    for r, (name, lic, phone) in zip(routes[:2], [("Ramesh Gowda", "KA0120190004521", "9845012345"),
+                                                  ("Suresh Naik", "KA0520170007834", "9845098765")]):
+        d = api.ok("POST", "transport", "/api/drivers", {"fullName": f"{name} (demo)", "licenseNumber": lic,
+                                                         "contactNumber": phone, "employmentStatus": "ACTIVE"})
+        M["drivers"].append(d["driverId"])
+        v = r["vehicle"]
+        api.ok("PUT", "transport", f"/api/vehicles/{v['vehicleId']}", {"registrationNumber": v["registrationNumber"], "capacity": v["capacity"],
+                                                                      "vehicleType": v["vehicleType"], "status": v["status"], "driver": {"driverId": d["driverId"]}})
+        print(".", end="", flush=True)
+    save()
+
+    # ── fee structures by grade + term (tuition) ──
+    structures = [s for s in api.ok("GET", "payment", "/api/fee-structures") if s["feeStructureId"] in M["fee_structures"]]
+    tuition = {}
+    for s in structures:
+        if s["feeType"] == "TUITION":
+            tuition.setdefault(s["gradeLevel"], []).append(s)
+
+    def invoice_terms(sid, grade, admitted):
+        """Tuition for every term due after (admission - 60 days); terms already due are paid."""
+        for st in sorted(tuition.get(str(grade), []), key=lambda x: x["dueDate"]):
+            due = date.fromisoformat(st["dueDate"])
+            if due < admitted - timedelta(days=60):
+                continue
+            inv = api.ok("POST", "payment", f"/api/fee-invoices?studentId={sid}&feeStructureId={st['feeStructureId']}", {
+                "invoiceDate": min(today, max(admitted, due - timedelta(days=20))).isoformat(), "dueDate": due.isoformat(), "status": "UNPAID"})
+            M["invoices"].append(inv["invoiceId"])
+            if due <= today:
+                paid_on = min(today, max(admitted, due - timedelta(days=2)))
+                t = api.ok("POST", "payment", f"/api/payment-transactions?invoiceId={inv['invoiceId']}", {
+                    "paymentDate": paid_on.isoformat(), "paymentMode": "UPI", "amountPaid": inv["totalAmount"],
+                    "referenceNumber": f"DEMO-{inv['invoiceId']}", "status": "SUCCESS"})
+                M["transactions"].append(t["transactionId"])
+                api.ok("PUT", "payment", f"/api/fee-invoices/{inv['invoiceId']}", {
+                    "invoiceDate": inv["invoiceDate"], "dueDate": inv["dueDate"], "totalAmount": inv["totalAmount"],
+                    "discountApplied": inv["discountApplied"], "status": "PAID"})
+
+    # ── invoice this year's new admissions, except the last 3 ──
+    print("\nexceptions: invoices ", end="", flush=True)
+    invoiced = {i["studentId"] for i in api.ok("GET", "payment", "/api/fee-invoices")}
+    missing = sorted((s for s in demo if s["status"] == "ACTIVE" and s["studentId"] not in invoiced), key=lambda s: s["admissionDate"])
+    for s in missing[:-3]:
+        invoice_terms(s["studentId"], s["gradeLevel"], date.fromisoformat(s["admissionDate"]))
+        print(".", end="", flush=True)
+    save()
+
+    # ── two new students whose parent phone was never entered ──
+    print("\nexceptions: students without a parent phone", flush=True)
+    n0 = len(M["students"])
+    for j, (first, last, grade, admitted) in enumerate([("Kavya", "Hegde", 3, date(2026, 11, 30)), ("Rahul", "Bose", 7, date(2026, 12, 2))]):
+        if admitted > today:
+            continue
+        s = api.ok("POST", "student", "/api/students", {
+            "firstName": first, "lastName": last, "dateOfBirth": date(2026 - (grade + 5), 3 + j, 11).isoformat(), "gender": "Female" if j == 0 else "Male",
+            "admissionNumber": f"DEMO{AY[2:4]}{n0 + j + 1:03d}", "admissionDate": admitted.isoformat(),
+            "gradeLevel": str(grade), "section": "B", "status": "ACTIVE"})
+        M["students"].append(s["studentId"])
+        invoice_terms(s["studentId"], grade, admitted)
+    save()
+
+    # ── a bus rider who left last week, assignment never ended ──
+    assigned = [a["studentId"] for a in api.ok("GET", "transport", "/api/transport-assignments") if a["studentId"] in M["students"]]
+    rider = next((students[sid] for sid in sorted(assigned) if students.get(sid, {}).get("status") == "ACTIVE"), None)
+    exit_day = min(today, date(2026, 12, 5))
+    if rider and exit_day >= date.fromisoformat(rider["admissionDate"]):
+        api.ok("POST", "student", f"/api/students/{rider['studentId']}/exit", {"exitDate": exit_day.isoformat(), "exitReason": "RELOCATED"})
+        print(f"exceptions: {rider['firstName']} {rider['lastName']} left on {exit_day} but stays on the bus list")
+
+    # ── a failed online payment two days ago on an overdue invoice ──
+    paid_ok = {t["invoice"]["invoiceId"] for t in api.ok("GET", "payment", "/api/payment-transactions")
+               if t.get("status") == "SUCCESS" and t.get("invoice")}
+    overdue = [i for i in api.ok("GET", "payment", "/api/fee-invoices") if i["invoiceId"] in M["invoices"]
+               and i["status"] == "UNPAID" and i["invoiceId"] not in paid_ok and date.fromisoformat(i["dueDate"]) < today]
+    if overdue:
+        inv = rnd.choice(overdue)
+        t = api.ok("POST", "payment", f"/api/payment-transactions?invoiceId={inv['invoiceId']}", {
+            "paymentDate": (today - timedelta(days=2)).isoformat(), "paymentMode": "CARD", "amountPaid": inv["totalAmount"],
+            "referenceNumber": f"DEMO-FAIL2-{inv['invoiceId']}", "status": "FAILURE"})
+        M["transactions"].append(t["transactionId"])
+    save()
+
+
 def remove(api):
     if not os.path.exists(MANIFEST):
         sys.exit("No demo_manifest.json - nothing to remove.")
@@ -446,7 +544,7 @@ def remove(api):
              ("discounts", "payment", "/api/discount-policies/"), ("fee_structures", "payment", "/api/fee-structures/"),
              ("assignments", "transport", "/api/transport-assignments/"), ("routes", "transport", "/api/transport-routes/"),
              ("vehicles", "transport", "/api/vehicles/"), ("tickets", "notification", "/api/tickets/"),
-             ("class_capacities", "student", "/api/class-capacities/")]
+             ("class_capacities", "student", "/api/class-capacities/"), ("drivers", "transport", "/api/drivers/")]
     failed = {}
     for key, svc, path in order:
         bad = [i for i in M.get(key, []) if api.call("DELETE", svc, f"{path}{i}")[0] not in (200, 204, 404)]
@@ -472,6 +570,8 @@ def main():
                     help="add trips, pickups, expenses, incidents and GPS pings to an existing demo seed")
     ap.add_argument("--add-enrollment-data", action="store_true",
                     help="add spread admissions, leavers and class capacities to an existing demo seed")
+    ap.add_argument("--add-exceptions-data", action="store_true",
+                    help="add drivers, missing invoices and a few realistic exceptions to an existing demo seed")
     ap.add_argument("--students", type=int, default=60)
     ap.add_argument("--today", default=date.today().isoformat(), help="treat this date as today (payments never go past it)")
     ap.add_argument("--student", default="http://localhost:8091")
@@ -500,6 +600,15 @@ def main():
         n = len(M["students"])
         seed_enrollment(api, M, date.fromisoformat(a.today), lambda: json.dump(M, open(MANIFEST, "w"), indent=1))
         print(f"added: {len(M['students']) - n} students, {len(M['class_capacities'])} class capacities, leavers and spread admissions")
+        return
+    if a.add_exceptions_data:
+        if not os.path.exists(MANIFEST):
+            sys.exit("No demo_manifest.json - run the full seed instead.")
+        M = json.load(open(MANIFEST))
+        if M.get("drivers"):
+            sys.exit("Exceptions data is already seeded.")
+        seed_exceptions(api, M, date.fromisoformat(a.today), lambda: json.dump(M, open(MANIFEST, "w"), indent=1))
+        print("added: demo drivers, invoices for new admissions, students without a parent phone, a leaver on the bus, a failed payment")
         return
     if os.path.exists(MANIFEST):
         sys.exit("demo_manifest.json exists - demo data is already seeded. Run with --remove first.")

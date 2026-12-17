@@ -116,3 +116,14 @@
 }
 .quickRow:hover { background: var(--surface2); color: var(--accent); }
 .quickArrow { margin-left: auto; font-size: 14px; opacity: 0.4; }
+
+/* Exceptions alert strip (links to the Exceptions page) */
+.alertStrip {
+  display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
+  font: inherit; font-size: 13px; color: var(--ink); cursor: pointer;
+  background: var(--red-light, #fdecec); border: 1px solid var(--red); border-radius: var(--radius-md, 12px);
+  padding: 10px 16px; margin-bottom: 16px;
+}
+.alertStrip:hover { filter: brightness(0.98); }
+.alertStrip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.alertStrip > span:nth-child(2) { flex: 1; }
