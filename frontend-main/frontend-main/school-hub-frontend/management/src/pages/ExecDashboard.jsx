@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import styles from './ExecDashboard.module.css'
 import { GroupedBars, inr, inrShort, pct } from '../components/charts'
-import { getFeeAnalytics, getEnrollmentAnalytics, getStudents, getVehicles, getAssignments } from '../api/analytics'
+import { getFeeAnalytics, getEnrollmentAnalytics, getExceptions, getStudents, getVehicles, getAssignments } from '../api/analytics'
 
 const SERIES = [
   { key: 'expected',  label: 'Expected (due)', color: 'var(--reference, #c9c7bd)' },
@@ -14,6 +14,7 @@ export default function ExecDashboard({ onNavigate }) {
   const [feeError, setFeeError] = useState(null)
   const [students, setStudents] = useState(null)
   const [transport, setTransport] = useState(null)
+  const [exceptions, setExceptions] = useState(null)
 
   useEffect(() => {
     getFeeAnalytics(year).then(d => { setFee(d); if (!year) setYear(d.academicYear) }).catch(e => setFeeError(e.message))
@@ -22,6 +23,7 @@ export default function ExecDashboard({ onNavigate }) {
     // students on roll today (left and archived students excluded) + change since the start of the year
     getEnrollmentAnalytics().then(d => setStudents(d.summary)).catch(() =>
       getStudents().then(list => setStudents({ strength: list.filter(s => s.status === 'ACTIVE').length })).catch(() => setStudents(undefined)))
+    getExceptions().then(d => setExceptions(d.summary)).catch(() => setExceptions(undefined))
     Promise.all([getVehicles(), getAssignments()]).then(([vehicles, assignments]) => {
       const active = vehicles.filter(v => v.status === 'ACTIVE')
       const capacity = active.reduce((a, v) => a + (v.capacity || 0), 0)
@@ -57,6 +59,16 @@ export default function ExecDashboard({ onNavigate }) {
       </div>
 
       {feeError && <div className="card" style={{ color: 'var(--red)', marginBottom: 16 }}>⚠ Couldn't load fee figures: {feeError}</div>}
+
+      {exceptions && exceptions.total > 0 && (
+        <button className={styles.alertStrip} onClick={() => onNavigate('exceptions')}>
+          <span aria-hidden="true">🚩</span>
+          <span><b>{exceptions.total} {exceptions.total === 1 ? 'item needs' : 'items need'} attention</b>
+            {' · '}{exceptions.high} high priority · {inrShort(exceptions.amountAtRisk)} overdue fees at risk
+            {exceptions.checksUnavailable ? ` · ${exceptions.checksUnavailable} checks couldn't run` : ''}</span>
+          <span className={styles.quickArrow}>Review →</span>
+        </button>
+      )}
 
       <div className={styles.kpiGrid}>
         {KPIS.map(k => (
@@ -111,6 +123,7 @@ export default function ExecDashboard({ onNavigate }) {
               { label: 'Fee Forecasting',  icon: '📊', page: 'fee' },
               { label: 'Route Performance',icon: '🗺️', page: 'transport' },
               { label: 'Enrollment & Class Strength', icon: '🎓', page: 'enrollment' },
+              { label: 'Exceptions to review', icon: '🚩', page: 'exceptions' },
               { label: 'Document Library', icon: '📂', page: 'documents' },
             ].map(q => (
               <button key={q.label} className={styles.quickRow} onClick={() => onNavigate(q.page)}>

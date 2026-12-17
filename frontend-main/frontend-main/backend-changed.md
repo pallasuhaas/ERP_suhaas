@@ -337,6 +337,60 @@ No schema change.
 
 ---
 
+## 2026-12-14 — Management exceptions report (Super Admin: "Analytics & Forecasting → Exceptions")
+
+**Approved by:** developer (pallasuhaas) — "yes do the exceptions end to end and test it"
+**Branch:** `feat/management-exceptions`
+
+Read-only. There are no new tables or columns. Each service reports problems in its own data, and student-info-service combines the reports and adds the checks that need data from two services. Every item has the shape `{code, severity (HIGH/MEDIUM/LOW), title, detail, studentId, entityType, entityId, amount, ageDays, since}`. Every endpoint takes an optional `?asOf=` (ISO date-time) to treat that moment as "now", for reports and tests.
+
+### payment-service
+| File | Change |
+|------|--------|
+| new `analytics/FeeExceptions{Service,Controller}.java`, `ExceptionItem.java`, `ServiceExceptions.java` | `GET /api/exceptions/fee`. It uses the same "collected" and "overdue" rules as Fee Analytics. **FEE_OVERDUE**: past due and not fully paid, in any year; high after 60 days, medium after 30. **FEE_REPEAT_DEFAULTER**: 2 or more overdue invoices; high with 3 or more. **FEE_LARGE_DISCOUNT**: 40% or more of the fee this year; high at 75%. **FEE_PAYMENT_FAILED**: a failed payment in the last 14 days on an invoice that's still unpaid. Its `facts` (students invoiced this year, unpaid amount already due per student, future unpaid invoices per student) feed the student-service checks. |
+
+### transport-service
+| File | Change |
+|------|--------|
+| new `analytics/TransportExceptions{Service,Controller}.java`, `ExceptionItem.java`, `ServiceExceptions.java` | `GET /api/exceptions/transport`. Riders = students with an assignment active today. **TR_OVER_CAPACITY**: more riders than seats. **TR_VEHICLE_INACTIVE**: an INACTIVE vehicle with riders. **TR_NO_DRIVER**: riders but no driver, or an inactive one. **TR_ROUTE_NO_VEHICLE**: a route without a vehicle; high if it has riders. **TR_INCIDENT_OPEN**: a high-severity incident open more than 24 h, or any incident open more than 7 days. `facts.activeRiders` lists riders by student. |
+
+### notification-service
+| File | Change |
+|------|--------|
+| new `analytics/CommunicationExceptions{Service,Controller}.java`, `ExceptionItem.java`, `ServiceExceptions.java` | `GET /api/exceptions/communication`. **TICKET_STALE**: an open or in-progress ticket with no reply or status change for more than 3 days; high after 7. **CHAT_UNANSWERED**: an open thread with a parent message unread by the school for more than 24 h; high after 72 h. |
+
+### student-info-service
+| File | Change |
+|------|--------|
+| new `client/ServiceExceptionsClient.java` | Reads the three reports with a 3 s connect and 10 s read timeout. A failure becomes a message and never an error. |
+| new `analytics/Exceptions{Service,Controller,Response}.java` | `GET /api/analytics/exceptions` holds the 18 rules (label, category, description) in one place. **Its own checks:** STU_NO_GUARDIAN_PHONE, STU_NO_SECTION, STU_CLASS_OVER_CAPACITY. **Checks that need data from another service:** STU_NO_FEE (an active student with no invoice this year), STU_LEFT_DUES, STU_LEFT_FUTURE_INVOICES and STU_LEFT_TRANSPORT. **How the report is built:** it adds the student's name, admission number and class to every item. Archived students are left out. Items for students that no longer exist are left out and counted in `notes`. Items are sorted by severity, then oldest, then largest amount. **When a service is down:** its checks get `available=false`, `sources[]` says why, and the response is still 200. |
+
+### Frontend (management portal)
+* **New Exceptions page:**
+  * Headline cards: needs attention, high priority, overdue fees at risk, checks passing.
+  * Category cards that filter the list: Fees, Students, Transport, Communication.
+  * A checks table that lists every rule; clicking a row (or Enter) filters the items.
+  * An item list with search and category, check and severity filters, CSV export, Re-check and "Show more".
+  * Clear states for a service being down, everything passing, and API errors.
+* **Executive Dashboard:** a red "N items need attention" strip and a quick link, both opening the page.
+* The Vite proxy adds `/api/analytics/exceptions`.
+
+### Frontend (admin portal)
+* On the Class Capacity tab, the success message now appears after the table refreshes. It used to show briefly next to the old figures.
+
+### Demo data
+* `seed_demo_data.py --add-exceptions-data` adds:
+  * Drivers for 2 of the 3 demo vehicles.
+  * Invoices for this year's new admissions, with 3 left un-invoiced.
+  * 2 students without a parent phone.
+  * A bus rider who left but is still assigned.
+  * A failed card payment 2 days ago.
+* A fresh seed includes all of this, and `--remove` also deletes the demo drivers.
+
+**Action needed:** restart all four services and the management dev server.
+
+---
+
 ## Future Change Requests
 
 All future changes to any backend repo must be logged here with:

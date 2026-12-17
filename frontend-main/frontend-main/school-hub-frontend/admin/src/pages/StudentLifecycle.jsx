@@ -180,8 +180,8 @@ export function ClassCapacityTab({ students }) {
       const body = { gradeLevel: r.gradeLevel, section: r.section, capacity: n }
       if (r.cap) await updateClassCapacity(r.cap.classCapacityId, body)
       else await createClassCapacity(body)
+      await load()   // refresh first so the message never sits next to the old figures
       setMessage(`Grade ${r.gradeLevel}-${r.section}: capacity set to ${n}${r.count > n ? ` (${r.count} students already, so it shows as over capacity)` : ''}.`)
-      await load()
     } catch (e) { setError(e.message) } finally { setBusy(null) }
   }
 
@@ -190,8 +190,8 @@ export function ClassCapacityTab({ students }) {
     setError(null); setMessage(null); setBusy(r.k)
     try {
       await deleteClassCapacity(r.cap.classCapacityId)
-      setMessage(`Capacity removed for Grade ${r.gradeLevel}-${r.section}.`)
       await load()
+      setMessage(`Capacity removed for Grade ${r.gradeLevel}-${r.section}.`)
     } catch (e) { setError(e.message) } finally { setBusy(null) }
   }
 
@@ -204,9 +204,9 @@ export function ClassCapacityTab({ students }) {
     if (n == null) return setError('Capacity must be a whole number from 1 to 200.')
     try {
       await createClassCapacity({ gradeLevel: g, section: s, capacity: n })
-      setMessage(`Grade ${Number(g)}-${s}: capacity set to ${n}.`)
       setAdd({ gradeLevel: '', section: '', capacity: '' })
       await load()
+      setMessage(`Grade ${Number(g)}-${s}: capacity set to ${n}.`)
     } catch (err) { setError(err.message) }
   }
 
