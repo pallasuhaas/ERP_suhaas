@@ -4,7 +4,7 @@ import {
   getStudents, createStudent, updateStudent, deleteStudent,
   bulkCreateStudents, downloadTemplate, parseCSV,
   updateStudentStatus, getArchivedStudents,
-  getStudentDocuments, uploadStudentDocument, deleteStudentDocument,
+  getStudentDocuments, uploadStudentDocument, deleteStudentDocument, downloadStudentDocument,
 } from '../api/students'
 import { getFeeStructures, createInvoice, deleteInvoice, getInvoicesByStudent } from '../api/finance'
 import { getRoutes, getVehicles, createAssignment, getAssignments } from '../api/transport'
@@ -469,16 +469,18 @@ export default function Students() {
     setDocUploading(true)
     try {
       const meta = await uploadStudentDocument(editStudentId, file, docType)
-      setEditDocs(d => [...d, meta])
-    } catch { alert('Upload failed.') }
+      setEditDocs(d => [meta, ...d])
+    } catch (e) { alert('Upload failed: ' + e.message) }
     finally { setDocUploading(false) }
   }
 
   async function handleDeleteDoc(docId) {
+    const doc = editDocs.find(d => d.documentId === docId)
+    if (!window.confirm(`Delete "${doc?.documentName || 'this document'}"? The file can't be recovered.`)) return
     try {
       await deleteStudentDocument(docId)
       setEditDocs(d => d.filter(doc => doc.documentId !== docId))
-    } catch { alert('Delete failed.') }
+    } catch (e) { alert('Delete failed: ' + e.message) }
   }
 
   // ── Delete / Archive ──────────────────────────────────────────────────────────
@@ -679,8 +681,10 @@ export default function Students() {
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
               {editDocs.map(doc => (
                 <span key={doc.documentId} style={{ fontSize: 12, background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 6, padding: '3px 8px', display: 'flex', gap: 6, alignItems: 'center' }}>
-                  📄 {doc.documentName}
-                  <button onClick={() => handleDeleteDoc(doc.documentId)} style={{ background: 'none', border: 'none', color: 'var(--red)', cursor: 'pointer', fontSize: 12 }}>✕</button>
+                  📄 <button onClick={() => downloadStudentDocument(doc).catch(e => alert('Download failed: ' + e.message))}
+                    title="Download" aria-label={`Download ${doc.documentName}`}
+                    style={{ background: 'none', border: 'none', color: 'var(--blue)', cursor: 'pointer', fontSize: 12, padding: 0, textDecoration: 'underline' }}>{doc.documentName}</button>
+                  <button onClick={() => handleDeleteDoc(doc.documentId)} aria-label={`Delete ${doc.documentName}`} style={{ background: 'none', border: 'none', color: 'var(--red)', cursor: 'pointer', fontSize: 12 }}>✕</button>
                 </span>
               ))}
             </div>
@@ -691,7 +695,8 @@ export default function Students() {
             </select>
             <label className="btn-secondary" style={{ fontSize: 12, cursor: 'pointer' }}>
               📎 Upload Document
-              <input type="file" style={{ display: 'none' }} onChange={e => handleUploadDoc(e.target.files[0])} />
+              <input type="file" accept=".pdf,.jpg,.jpeg,.png,.docx" style={{ display: 'none' }} data-testid="student-doc-file"
+                onChange={e => { handleUploadDoc(e.target.files[0]); e.target.value = '' }} />
             </label>
             {docUploading && <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>Uploading…</span>}
           </div>

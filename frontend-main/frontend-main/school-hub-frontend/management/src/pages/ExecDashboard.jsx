@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import styles from './ExecDashboard.module.css'
 import { GroupedBars, inr, inrShort, pct } from '../components/charts'
-import { getFeeAnalytics, getEnrollmentAnalytics, getExceptions, getStudents, getVehicles, getAssignments } from '../api/analytics'
+import { getFeeAnalytics, getEnrollmentAnalytics, getExceptions, getStaffAnalytics, getStudents, getVehicles, getAssignments } from '../api/analytics'
 
 const SERIES = [
   { key: 'expected',  label: 'Expected (due)', color: 'var(--reference, #c9c7bd)' },
@@ -15,6 +15,7 @@ export default function ExecDashboard({ onNavigate }) {
   const [students, setStudents] = useState(null)
   const [transport, setTransport] = useState(null)
   const [exceptions, setExceptions] = useState(null)
+  const [staff, setStaff] = useState(null)
 
   useEffect(() => {
     getFeeAnalytics(year).then(d => { setFee(d); if (!year) setYear(d.academicYear) }).catch(e => setFeeError(e.message))
@@ -24,6 +25,7 @@ export default function ExecDashboard({ onNavigate }) {
     getEnrollmentAnalytics().then(d => setStudents(d.summary)).catch(() =>
       getStudents().then(list => setStudents({ strength: list.filter(s => s.status === 'ACTIVE').length })).catch(() => setStudents(undefined)))
     getExceptions().then(d => setExceptions(d.summary)).catch(() => setExceptions(undefined))
+    getStaffAnalytics().then(d => setStaff(d.summary)).catch(() => setStaff(undefined))
     Promise.all([getVehicles(), getAssignments()]).then(([vehicles, assignments]) => {
       const active = vehicles.filter(v => v.status === 'ACTIVE')
       const capacity = active.reduce((a, v) => a + (v.capacity || 0), 0)
@@ -43,6 +45,8 @@ export default function ExecDashboard({ onNavigate }) {
       sub: transport && `${transport.riding} riders / ${transport.capacity} seats · ${transport.vehicles} vehicles` },
     { label: 'Total Students', icon: '👥', color: 'teal', value: students != null ? students.strength.toLocaleString('en-IN') : students === undefined ? '—' : null,
       sub: students?.admissions != null ? `on roll · +${students.admissions} admitted, −${students.leavers} left this AY` : 'on roll (excludes left and archived)' },
+    { label: 'Teaching Staff', icon: '🧑‍🏫', color: 'purple', value: staff != null ? staff.teaching.toLocaleString('en-IN') : staff === undefined ? '—' : null,
+      sub: staff && (staff.studentsPerTeacher != null ? `${staff.studentsPerTeacher} students per teacher · ${staff.headcount} staff in all` : `${staff.headcount} staff in all`) },
   ]
   const r = 30, circ = 2 * Math.PI * r
 
@@ -123,6 +127,7 @@ export default function ExecDashboard({ onNavigate }) {
               { label: 'Fee Forecasting',  icon: '📊', page: 'fee' },
               { label: 'Route Performance',icon: '🗺️', page: 'transport' },
               { label: 'Enrollment & Class Strength', icon: '🎓', page: 'enrollment' },
+              { label: 'Staff & students per teacher', icon: '🧑‍🏫', page: 'staff' },
               { label: 'Exceptions to review', icon: '🚩', page: 'exceptions' },
               { label: 'Document Library', icon: '📂', page: 'documents' },
             ].map(q => (

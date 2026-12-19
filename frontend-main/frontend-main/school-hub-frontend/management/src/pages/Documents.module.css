@@ -53,5 +53,27 @@
 .reportLabel { font-size: 13px; font-weight: 700; margin-bottom: 3px; }
 .reportFormat{ font-size: 11px; color: var(--ink-muted); margin-bottom: 4px; }
 
-.reportApi { font-size: 10px; color: var(--ink-muted); }
-.reportApi code { font-size: 10px; background: var(--surface2); padding: 1px 5px; border-radius: 4px; }
+.reportCard { display: flex; flex-direction: column; }
+.reportDesc { font-size: 12px; color: var(--ink-muted); line-height: 1.45; flex: 1; margin-bottom: 10px; }
+.reportButtons { display: flex; gap: 8px; }
+.reportButtons button { flex: 1; justify-content: center; font-size: 12px; }
+.reportError { font-size: 12px; color: var(--red); background: var(--red-light); border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; }
+.reportsHead { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+
+.pillCount { font-size: 11px; opacity: 0.6; margin-left: 4px; }
+
+/* upload drop zone */
+.dropzone {
+  border: 2px dashed var(--border); border-radius: var(--radius-md); padding: 22px; text-align: center;
+  cursor: pointer; margin-top: 12px; background: var(--surface2); transition: border-color var(--transition), background var(--transition);
+}
+.dropzone:hover, .dropzone:focus-visible { border-color: var(--accent); outline: none; }
+.dropzoneActive { border-color: var(--accent); background: var(--accent-light); }
+.dropTitle { font-size: 13px; font-weight: 600; margin: 6px 0 2px; word-break: break-all; }
+.dropSub { font-size: 12px; color: var(--ink-muted); font-weight: 400; }
+
+.bannerOk, .bannerError {
+  display: flex; justify-content: space-between; gap: 8px; padding: 8px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 12px;
+}
+.bannerOk { background: var(--green-light); color: var(--green); border: 1px solid var(--green); }
+.bannerError { background: var(--red-light); color: var(--red); }

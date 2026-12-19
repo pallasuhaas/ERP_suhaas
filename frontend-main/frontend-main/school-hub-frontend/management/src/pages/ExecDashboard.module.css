@@ -1,10 +1,10 @@
 .kpiGrid {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   gap: 14px; margin-bottom: 24px;
 }
 
-@media (max-width: 1200px) { .kpiGrid { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 1500px) { .kpiGrid { grid-template-columns: repeat(3, 1fr); } }
 @media (max-width: 700px)  { .kpiGrid { grid-template-columns: repeat(2, 1fr); } }
 
 .kpiCard { transition: transform var(--transition); cursor: default; }

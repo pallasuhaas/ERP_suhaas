@@ -156,16 +156,32 @@ export const updateClassCapacity  = (id, c) => req(`/api/class-capacities/${id}`
 export const deleteClassCapacity  = id => req(`/api/class-capacities/${id}`, { method: 'DELETE' })
 
 // ─── Student Documents ────────────────────────────────────────────────────────
-export const getStudentDocuments = studentId =>
-  fetch(`/api/student-documents/student/${studentId}`).then(r => r.ok ? r.json() : [])
+export const getStudentDocuments = studentId => req(`/api/student-documents/student/${studentId}`)
 
-export const uploadStudentDocument = (studentId, file, documentType) => {
+/** multipart upload; the server checks type (PDF, JPG, PNG, DOCX) and size (20 MB) */
+export async function uploadStudentDocument(studentId, file, documentType) {
   const fd = new FormData()
   fd.append('file', file)
   fd.append('documentType', documentType)
-  return fetch(`/api/student-documents/student/${studentId}`, { method: 'POST', body: fd })
-    .then(r => { if (!r.ok) throw new Error('Upload failed'); return r.json() })
+  fd.append('uploadedBy', 'Admin')
+  const res = await safeFetch(`/api/student-documents/student/${studentId}`, { method: 'POST', body: fd })
+  if (!res.ok) {
+    const text = await res.text().catch(() => '')
+    throw new Error(res.status === 413 && !text ? 'The file is larger than 20 MB.' : friendlyError(res.status, text))
+  }
+  return res.json()
 }
 
-export const deleteStudentDocument = docId =>
-  fetch(`/api/student-documents/${docId}`, { method: 'DELETE' })
+export const deleteStudentDocument = docId => req(`/api/student-documents/${docId}`, { method: 'DELETE' })
+
+/** downloads the file in the browser under its original name */
+export async function downloadStudentDocument(doc) {
+  const res = await safeFetch(`/api/student-documents/${doc.documentId}/download`)
+  if (!res.ok) throw new Error(friendlyError(res.status, await res.text().catch(() => '')))
+  const blob = await res.blob()
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = doc.originalFileName || doc.documentName
+  document.body.appendChild(a); a.click(); a.remove()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}

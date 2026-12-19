@@ -14,6 +14,8 @@ export default defineConfig({
       '/api/user-accounts':             { target: 'http://localhost:8091', changeOrigin: true },
       '/api/student-profile-snapshots': { target: 'http://localhost:8091', changeOrigin: true },
       '/api/class-capacities':          { target: 'http://localhost:8091', changeOrigin: true },
+      '/api/staff':                     { target: 'http://localhost:8091', changeOrigin: true },
+      '/api/student-documents':         { target: 'http://localhost:8091', changeOrigin: true },
       '/api/fee-structures':            { target: 'http://localhost:8092', changeOrigin: true },
       '/api/fee-invoices':              { target: 'http://localhost:8092', changeOrigin: true },
       '/api/payment-transactions':      { target: 'http://localhost:8092', changeOrigin: true },

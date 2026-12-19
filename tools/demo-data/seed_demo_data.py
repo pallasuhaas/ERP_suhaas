@@ -16,6 +16,8 @@ Creates, through the normal REST APIs (so every validation rule applies):
     (3 last year, 8 this year) with reasons, and a capacity for every demo class (a few full, one over, some under-filled)
   - exceptions: drivers for 2 of the 3 vehicles, invoices for this year's new admissions (3 left un-invoiced), 2 students
     without a parent phone, a bus rider who left but is still assigned, a recent failed card payment
+  - staff: 17 teachers and 6 non-teaching staff (4 joined this year, 2 left this year, 1 left last year)
+  - documents: five institution documents, one per category (3 PDFs, an XLSX fee sheet, a DOCX handbook)
 
 Everything created is recorded in demo_manifest.json next to this script, so it can be removed cleanly:
 
@@ -24,6 +26,8 @@ Everything created is recorded in demo_manifest.json next to this script, so it 
     python seed_demo_data.py --add-transport-ops   # add the transport operations to an older demo seed
     python seed_demo_data.py --add-enrollment-data # add admissions/leavers/class capacities to an older demo seed
     python seed_demo_data.py --add-exceptions-data # add drivers, missing invoices and a few realistic exceptions
+    python seed_demo_data.py --add-staff-data      # add demo teachers and non-teaching staff
+    python seed_demo_data.py --add-documents-data  # upload five demo institution documents
 
 Service URLs default to the local dev ports; override with --student/--payment/--transport/--notification.
 Run it once: it refuses to seed again while a manifest exists (use --remove first).
@@ -217,6 +221,8 @@ def seed(api, n_students, today):
     seed_transport_ops(api, M, today, save)
     seed_enrollment(api, M, today, save)
     seed_exceptions(api, M, today, save)
+    seed_staff(api, M, today, save)
+    seed_documents(api, M, today, save)
 
     # ── tickets ──
     print("tickets", flush=True)
@@ -533,6 +539,157 @@ def seed_exceptions(api, M, today, save):
     save()
 
 
+DEMO_STAFF = [
+    # code, first, last, gender, type, department, designation, joined, (left, reason) or None
+    ("T01", "Sushma", "Rao", "Female", "TEACHING", "Administration", "Principal", date(2015, 6, 1), None),
+    ("T02", "Venkat", "Iyer", "Male", "TEACHING", "Science", "Head of Department", date(2016, 6, 1), None),
+    ("T03", "Lakshmi", "Nair", "Female", "TEACHING", "Mathematics", "Senior Teacher", date(2017, 6, 12), None),
+    ("T04", "Farhan", "Sheikh", "Male", "TEACHING", "Languages", "Teacher", date(2018, 6, 4), None),
+    ("T05", "Deepa", "Kulkarni", "Female", "TEACHING", "Primary", "Teacher", date(2019, 6, 3), None),
+    ("T06", "Ritu", "Malhotra", "Female", "TEACHING", "Primary", "Teacher", date(2019, 7, 1), None),
+    ("T07", "Arvind", "Menon", "Male", "TEACHING", "Social Studies", "Teacher", date(2020, 6, 8), None),
+    ("T08", "Kavitha", "Reddy", "Female", "TEACHING", "Computer Science", "Teacher", date(2021, 6, 14), None),
+    ("T09", "Sanjay", "Patil", "Male", "TEACHING", "Physical Education", "Teacher", date(2021, 6, 14), None),
+    ("T10", "Meera", "Joshi", "Female", "TEACHING", "Arts & Music", "Teacher", date(2022, 6, 6), None),
+    ("T11", "Priya", "Das", "Female", "TEACHING", "Pre-Primary", "Teacher", date(2023, 6, 5), None),
+    ("T12", "Naveen", "Gowda", "Male", "TEACHING", "Science", "Teacher", date(2026, 4, 1), None),
+    ("T13", "Ananya", "Bhat", "Female", "TEACHING", "Mathematics", "Teacher", date(2026, 6, 10), None),
+    ("T14", "Rohit", "Saxena", "Male", "TEACHING", "Languages", "Assistant Teacher", date(2026, 11, 16), None),
+    ("T15", "Geeta", "Pillai", "Female", "TEACHING", "Science", "Senior Teacher", date(2005, 6, 1), (date(2026, 11, 30), "RETIRED")),
+    ("T16", "Karan", "Mehta", "Male", "TEACHING", "Mathematics", "Teacher", date(2022, 6, 6), (date(2026, 8, 31), "RESIGNED")),
+    ("T17", "Swati", "Chopra", "Female", "TEACHING", "Primary", "Teacher", date(2020, 6, 8), (date(2025, 12, 15), "RESIGNED")),
+    ("N01", "Ramesh", "Kumar", "Male", "NON_TEACHING", "Accounts", "Accountant", date(2016, 4, 1), None),
+    ("N02", "Sunitha", "Reddy", "Female", "NON_TEACHING", "Transport", "Transport Coordinator", date(2018, 4, 2), None),
+    ("N03", "Ajay", "Verma", "Male", "NON_TEACHING", "Administration", "Receptionist", date(2019, 4, 1), None),
+    ("N04", "Pooja", "Shetty", "Female", "NON_TEACHING", "Administration", "Office Manager", date(2017, 4, 3), None),
+    ("N05", "Manjunath", "Hegde", "Male", "NON_TEACHING", "Support", "Support Staff", date(2020, 4, 1), None),
+    ("N06", "Shobha", "Naidu", "Female", "NON_TEACHING", "Science", "Lab Assistant", date(2026, 7, 1), None),
+]
+
+
+def seed_staff(api, M, today, save):
+    """Teachers and non-teaching staff: joining dates 2005-2026 (4 joined this year), 3 who left (2 this year, 1 last year)."""
+    M.setdefault("staff", [])
+    print("staff ", end="", flush=True)
+    for k, (code, first, last, gender, typ, dept, desig, joined, exit_) in enumerate(DEMO_STAFF):
+        if joined > today:
+            continue
+        s = api.ok("POST", "student", "/api/staff", {
+            "employeeCode": f"DEMO-{code}", "firstName": first, "lastName": last, "gender": gender, "phone": f"98450{k + 1:05d}",
+            "email": f"{first.lower()}.{last.lower()}@demo-school.example", "staffType": typ, "department": dept,
+            "designation": desig, "joiningDate": joined.isoformat()})
+        M["staff"].append(s["staffId"])
+        if exit_ and exit_[0] <= today:
+            api.ok("POST", "student", f"/api/staff/{s['staffId']}/exit", {"exitDate": exit_[0].isoformat(), "exitReason": exit_[1]})
+        print(".", end="", flush=True)
+    print()
+    save()
+
+
+def _pdf(title, lines):
+    """A small, valid one-page PDF with a title and a few lines of text (no libraries needed)."""
+    esc = lambda t: t.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    text = "BT /F1 18 Tf 60 780 Td (" + esc(title) + ") Tj ET\n" + "".join(
+        f"BT /F1 11 Tf 60 {740 - 18 * i} Td ({esc(l)}) Tj ET\n" for i, l in enumerate(lines))
+    objs = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+            f"<< /Length {len(text.encode('latin-1'))} >>\nstream\n{text}endstream",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    out, offsets = b"%PDF-1.4\n", []
+    for i, o in enumerate(objs, 1):
+        offsets.append(len(out)); out += f"{i} 0 obj\n{o}\nendobj\n".encode("latin-1")
+    xref = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode() + "".join(f"{o:010d} 00000 n \n" for o in offsets).encode()
+    out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    return out
+
+
+def _xlsx(rows):
+    """A minimal valid .xlsx with one sheet of text/number cells."""
+    import io, zipfile
+    from xml.sax.saxutils import escape
+    def cell(r, c, v):
+        ref = f"{chr(65 + c)}{r + 1}"
+        return f'<c r="{ref}"><v>{v}</v></c>' if isinstance(v, (int, float)) else f'<c r="{ref}" t="inlineStr"><is><t>{escape(str(v))}</t></is></c>'
+    sheet = "".join(f'<row r="{r + 1}">' + "".join(cell(r, c, v) for c, v in enumerate(row)) + "</row>" for r, row in enumerate(rows))
+    files = {
+        "[Content_Types].xml": '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
+        "_rels/.rels": '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+        "xl/workbook.xml": '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Fees" sheetId="1" r:id="rId1"/></sheets></workbook>',
+        "xl/_rels/workbook.xml.rels": '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+        "xl/worksheets/sheet1.xml": f'<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>{sheet}</sheetData></worksheet>',
+    }
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, xml in files.items(): z.writestr(name, xml)
+    return buf.getvalue()
+
+
+def _docx(title, paragraphs):
+    """A minimal valid .docx with a heading and paragraphs."""
+    import io, zipfile
+    from xml.sax.saxutils import escape
+    body = f'<w:p><w:r><w:rPr><w:b/><w:sz w:val="32"/></w:rPr><w:t>{escape(title)}</w:t></w:r></w:p>' + "".join(
+        f"<w:p><w:r><w:t xml:space=\"preserve\">{escape(p)}</w:t></w:r></w:p>" for p in paragraphs)
+    files = {
+        "[Content_Types].xml": '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+        "_rels/.rels": '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+        "word/document.xml": f'<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>{body}</w:body></w:document>',
+    }
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, xml in files.items(): z.writestr(name, xml)
+    return buf.getvalue()
+
+
+def _multipart(url, fields, filename, data, content_type):
+    """POST multipart/form-data with one file; returns the JSON response."""
+    import uuid
+    boundary = uuid.uuid4().hex
+    parts = b""
+    for k, v in fields.items():
+        parts += f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+    parts += (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+              f"Content-Type: {content_type}\r\n\r\n").encode() + data + f"\r\n--{boundary}--\r\n".encode()
+    req = urllib.request.Request(url, data=parts, method="POST", headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        sys.exit(f"\nupload {filename} failed: {e.code} {e.read().decode()[:300]}")
+
+
+def seed_documents(api, M, today, save):
+    """Five institution documents, one per category: three PDFs, a fee sheet (XLSX) and a staff handbook (DOCX)."""
+    M.setdefault("documents", [])
+    pdf, xlsx, docx = "application/pdf", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", \
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    docs = [
+        ("POLICIES", "Fee Payment Policy 2026-27", "fee-payment-policy-2026-27.pdf", pdf,
+         _pdf("Fee Payment Policy 2026-27", ["Fees are due on the 15th of April, July, October and January.",
+                                             "A reminder is sent 7 days before the due date.", "Late payment: contact the accounts office.",
+                                             "Sibling, merit and staff-child concessions apply as per policy."])),
+        ("FEE_STRUCTURE", "Fee Structure 2026-27", "fee-structure-2026-27.xlsx", xlsx,
+         _xlsx([["Grade", "Tuition per term", "Books", "Lab"], ["1-5", 12000, 3400, 0], ["6-8", 15000, 4400, 2500], ["9-10", 18000, 5000, 2500]])),
+        ("TRANSPORT", "Bus Routes and Timings", "bus-routes-and-timings.pdf", pdf,
+         _pdf("Bus Routes and Timings", ["Route A - North: pickup from 7:00 am", "Route B - East: pickup from 7:00 am",
+                                         "Route C - South: pickup from 7:05 am", "Drop-off leaves school at 3:30 pm."])),
+        ("ACADEMIC", "Academic Calendar 2026-27", "academic-calendar-2026-27.pdf", pdf,
+         _pdf("Academic Calendar 2026-27", ["Term 1: 1 April - 30 September", "Term 2: 1 October - 31 March",
+                                            "Independence Day: 15 August (holiday)", "Mid-term break: 19-23 October"])),
+        ("HR_STAFF", "Staff Handbook", "staff-handbook.docx", docx,
+         _docx("Staff Handbook", ["Working hours: 8:00 am to 4:00 pm, Monday to Friday.", "Leave requests go to the office manager.",
+                                  "Report any transport or safety incident on the same day."])),
+    ]
+    print("documents ", end="", flush=True)
+    for category, name, filename, ctype, data in docs:
+        d = _multipart(api.u["student"] + "/api/documents", {"name": name, "category": category, "uploadedBy": "Demo data"}, filename, data, ctype)
+        M["documents"].append(d["documentId"])
+        print(".", end="", flush=True)
+    print()
+    save()
+
+
 def remove(api):
     if not os.path.exists(MANIFEST):
         sys.exit("No demo_manifest.json - nothing to remove.")
@@ -544,7 +701,7 @@ def remove(api):
              ("discounts", "payment", "/api/discount-policies/"), ("fee_structures", "payment", "/api/fee-structures/"),
              ("assignments", "transport", "/api/transport-assignments/"), ("routes", "transport", "/api/transport-routes/"),
              ("vehicles", "transport", "/api/vehicles/"), ("tickets", "notification", "/api/tickets/"),
-             ("class_capacities", "student", "/api/class-capacities/"), ("drivers", "transport", "/api/drivers/")]
+             ("class_capacities", "student", "/api/class-capacities/"), ("drivers", "transport", "/api/drivers/"), ("staff", "student", "/api/staff/"), ("documents", "student", "/api/documents/")]
     failed = {}
     for key, svc, path in order:
         bad = [i for i in M.get(key, []) if api.call("DELETE", svc, f"{path}{i}")[0] not in (200, 204, 404)]
@@ -572,6 +729,10 @@ def main():
                     help="add spread admissions, leavers and class capacities to an existing demo seed")
     ap.add_argument("--add-exceptions-data", action="store_true",
                     help="add drivers, missing invoices and a few realistic exceptions to an existing demo seed")
+    ap.add_argument("--add-staff-data", action="store_true",
+                    help="add demo teachers and non-teaching staff to an existing demo seed")
+    ap.add_argument("--add-documents-data", action="store_true",
+                    help="upload five demo institution documents to an existing demo seed")
     ap.add_argument("--students", type=int, default=60)
     ap.add_argument("--today", default=date.today().isoformat(), help="treat this date as today (payments never go past it)")
     ap.add_argument("--student", default="http://localhost:8091")
@@ -609,6 +770,24 @@ def main():
             sys.exit("Exceptions data is already seeded.")
         seed_exceptions(api, M, date.fromisoformat(a.today), lambda: json.dump(M, open(MANIFEST, "w"), indent=1))
         print("added: demo drivers, invoices for new admissions, students without a parent phone, a leaver on the bus, a failed payment")
+        return
+    if a.add_staff_data:
+        if not os.path.exists(MANIFEST):
+            sys.exit("No demo_manifest.json - run the full seed instead.")
+        M = json.load(open(MANIFEST))
+        if M.get("staff"):
+            sys.exit("Staff data is already seeded.")
+        seed_staff(api, M, date.fromisoformat(a.today), lambda: json.dump(M, open(MANIFEST, "w"), indent=1))
+        print(f"added: {len(M['staff'])} staff")
+        return
+    if a.add_documents_data:
+        if not os.path.exists(MANIFEST):
+            sys.exit("No demo_manifest.json - run the full seed instead.")
+        M = json.load(open(MANIFEST))
+        if M.get("documents"):
+            sys.exit("Documents are already seeded.")
+        seed_documents(api, M, date.fromisoformat(a.today), lambda: json.dump(M, open(MANIFEST, "w"), indent=1))
+        print(f"added: {len(M['documents'])} documents")
         return
     if os.path.exists(MANIFEST):
         sys.exit("demo_manifest.json exists - demo data is already seeded. Run with --remove first.")

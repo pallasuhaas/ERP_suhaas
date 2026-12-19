@@ -5,6 +5,7 @@ import AdminHeader from './components/AdminHeader'
 import ErrorBoundary from './components/ErrorBoundary'
 import Dashboard from './pages/Dashboard'
 import Students from './pages/Students'
+import Staff from './pages/Staff'
 import Finance from './pages/Finance'
 import Transport from './pages/Transport'
 import Communication from './pages/Communication'
@@ -14,6 +15,7 @@ import styles from './App.module.css'
 const PAGES = {
   dashboard:     Dashboard,
   students:      Students,
+  staff:         Staff,
   finance:       Finance,
   transport:     Transport,
   communication: Communication,
@@ -23,6 +25,7 @@ const PAGES = {
 const PAGE_TITLES = {
   dashboard:     'Dashboard',
   students:      'Student Management',
+  staff:         'Staff',
   finance:       'Finance',
   transport:     'Transport',
   communication: 'Communication',
