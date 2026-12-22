@@ -66,3 +66,7 @@
 .lineY { position: absolute; left: -32px; width: 26px; text-align: right; font-size: 11px; color: var(--muted); transform: translateY(50%); }
 
 .empty { padding: 32px 0; text-align: center; color: var(--muted); font-size: 13px; }
+
+/* phones: axis labels shrink and truncate instead of running into each other */
+.xLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 640px) { .xLabel { font-size: 9.5px; } }

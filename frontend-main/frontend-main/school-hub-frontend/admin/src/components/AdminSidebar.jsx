@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import styles from './AdminSidebar.module.css'
 
 const NAV = [
@@ -9,9 +10,13 @@ const NAV = [
   { id: 'communication', icon: '💬', label: 'Communication' },
 ]
 
-export default function AdminSidebar({ currentPage, onNavigate }) {
+export default function AdminSidebar({ currentPage, onNavigate, open = false, onClose }) {
+  // focus the first menu item when the drawer opens, so keyboard users land inside it
+  const ref = useRef(null)
+  useEffect(() => { if (open) ref.current?.querySelector('nav button')?.focus() }, [open])
   return (
-    <aside className={styles.sidebar}>
+    <aside ref={ref} id="main-menu" className={`${styles.sidebar} ${open ? styles.open : ''}`} aria-label="Main menu">
+      <button className={styles.closeBtn} onClick={onClose} aria-label="Close menu">✕</button>
       <div className={styles.logo}>
         <div className={styles.logoMark}>🎓</div>
         <div>

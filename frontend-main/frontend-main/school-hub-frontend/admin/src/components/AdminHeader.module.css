@@ -67,3 +67,18 @@
   .header { padding: 0 16px; }
   .searchInput { width: 130px; }
 }
+
+.menuBtn { display: none; }
+@media (max-width: 900px) {
+  .menuBtn {
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    width: 44px; height: 44px; margin-left: -8px; border: none; border-radius: 10px;
+    background: transparent; font-size: 22px; color: var(--ink); cursor: pointer;
+  }
+  .menuBtn:hover, .menuBtn:focus-visible { background: var(--surface2, #f1f1f4); }
+}
+@media (max-width: 640px) {
+  .title { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+@media (max-width: 640px) { .search { display: none; } .header { gap: 8px; } .left { min-width: 0; flex: 1; } }
+@media (max-width: 900px) { .menuBtn + * { flex: 1; min-width: 0; } }

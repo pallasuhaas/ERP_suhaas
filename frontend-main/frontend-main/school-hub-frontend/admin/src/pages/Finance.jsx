@@ -4,7 +4,7 @@ import { getStudents } from '../api/students'
 import {
   getFeeStructures, createFeeStructure, updateFeeStructure, deleteFeeStructure,
   getInvoices, createInvoice, updateInvoice, deleteInvoice,
-  getAcademicYears, createAcademicYear, deleteAcademicYear,
+  getAcademicYears, createAcademicYear, deleteAcademicYear, getCurrentAcademicYear, makeAcademicYearCurrent, academicYearOf,
   getFeeTerms, createFeeTerm, deleteFeeTerm,
 } from '../api/finance'
 
@@ -247,7 +247,7 @@ export default function Finance() {
       const fs = await createFeeStructure({
         feeType: addInvType,
         gradeLevel: String(selectedStu.gradeLevel || 'ALL'),
-        academicYear: '2025-26',
+        academicYear: currentYearLabel,
         amount: Number(addInvAmount),
         dueDate: addInvDueDate,
         recurring: false,
@@ -304,7 +304,7 @@ export default function Finance() {
 
   // ── fee structure form ────────────────────────────────────────────────────
   const [fsForm, setFsForm] = useState({
-    feeType: 'TUITION', feeName: '', gradeLevel: '1', academicYear: '2025-26',
+    feeType: 'TUITION', feeName: '', gradeLevel: '1', academicYear: '',
     amount: '', dueDate: '', recurring: false,
   })
   const [fsError,  setFsError]  = useState(null)
@@ -323,7 +323,7 @@ export default function Finance() {
       await createFeeStructure({
         feeType: fsForm.feeType, feeName: fsForm.feeName || null,
         gradeLevel: fsForm.gradeLevel,
-        academicYear: fsForm.academicYear, amount: Number(fsForm.amount),
+        academicYear: fsForm.academicYear || currentYearLabel, amount: Number(fsForm.amount),
         dueDate: fsForm.dueDate, recurring: fsForm.recurring,
       })
       setFsMsg('Fee structure created.')
@@ -376,6 +376,22 @@ export default function Finance() {
   const [addTermPct,    setAddTermPct]    = useState('')
   const [addTermErr,    setAddTermErr]    = useState(null)
   const [addTermSaving, setAddTermSaving] = useState(false)
+
+  // BUG-020b: the current academic year comes from the server (Academic Years tab), not a hard-coded "2025-26"
+  const [currentYear, setCurrentYear] = useState(null)
+  const currentYearLabel = currentYear?.yearLabel || academicYearOf()
+  useEffect(() => {
+    getCurrentAcademicYear().then(setCurrentYear).catch(() => setCurrentYear(null))
+    getAcademicYears().then(d => setYears(Array.isArray(d) ? d : [])).catch(() => {})
+  }, [])
+
+  async function handleMakeCurrent(id) {
+    try {
+      const y = await makeAcademicYearCurrent(id)
+      setCurrentYear(y)
+      setYears(await getAcademicYears())
+    } catch (e) { alert('Failed: ' + e.message) }
+  }
 
   // Load years when tab changes to 'years'
   useEffect(() => {
@@ -471,7 +487,7 @@ export default function Finance() {
           <div className="page-sub">
             {loading
               ? 'Loading…'
-              : `Fee collected: ${formatINR(totalCollected)} · Outstanding: ${formatINR(totalOutstanding)} · AY 2025–26`
+              : `Fee collected: ${formatINR(totalCollected)} · Outstanding: ${formatINR(totalOutstanding)} · AY ${currentYearLabel.replace('-', '–')}`
             }
           </div>
         </div>
@@ -890,7 +906,9 @@ export default function Finance() {
               </div>
               <div className="form-group">
                 <label className="form-label">Academic Year</label>
-                <input className="form-input" value={fsForm.academicYear} onChange={e => setFsForm(f => ({ ...f, academicYear: e.target.value }))} placeholder="e.g. 2025-26" />
+                <select className="form-input" value={fsForm.academicYear || currentYearLabel} onChange={e => setFsForm(f => ({ ...f, academicYear: e.target.value }))}>
+                  {(years.length ? years.map(y => y.yearLabel) : [currentYearLabel]).map(l => <option key={l} value={l}>{l}{l === currentYearLabel ? ' (current)' : ''}</option>)}
+                </select>
               </div>
               <div className="form-group">
                 <label className="form-label">Amount (₹)</label>
@@ -1088,7 +1106,7 @@ export default function Finance() {
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 12, marginBottom: 14 }}>
                   <div className="form-group" style={{ margin: 0 }}>
                     <label className="form-label">Year Label</label>
-                    <input className="form-input" placeholder="e.g. 2025-26"
+                    <input className="form-input" placeholder="e.g. 2027-28"
                       value={addYearLabel} onChange={e => setAddYearLabel(e.target.value)} />
                   </div>
                   <div className="form-group" style={{ margin: 0 }}>
@@ -1153,7 +1171,8 @@ export default function Finance() {
                         {isExpanded ? '▲ Hide Terms' : '▼ Show Terms'}
                       </button>
                       <button className="btn-danger" style={{ fontSize: 12 }}
-                        onClick={() => handleDeleteYear(yr.academicYearId)}>Delete</button>
+                        onClick={() => handleDeleteYear(yr.academicYearId)} disabled={yr.isCurrent} title={yr.isCurrent ? 'Make another year current first' : undefined}>Delete</button>
+                      {!yr.isCurrent && <button className="btn-ghost" style={{ fontSize: 12 }} onClick={() => handleMakeCurrent(yr.academicYearId)}>Make current</button>}
                     </div>
                   </div>
 

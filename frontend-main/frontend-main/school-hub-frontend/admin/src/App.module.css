@@ -22,3 +22,12 @@
   .body { margin-left: 0; }
   .main { padding: 20px 16px; }
 }
+
+/* dims the page behind the menu drawer on phones and tablets */
+.overlay { display: none; }
+@media (max-width: 900px) {
+  .overlay { display: block; position: fixed; inset: 0; background: rgba(15, 17, 23, 0.45); z-index: 90; }
+}
+@media (max-width: 600px) {
+  .main { padding: 16px 12px; }
+}

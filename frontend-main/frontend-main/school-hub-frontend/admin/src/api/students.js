@@ -4,13 +4,13 @@ import { friendlyError, safeFetch } from './errors'
 const BASE = '/api/students'
 
 export async function getStudents() {
-  const res = await fetch(BASE)
+  const res = await safeFetch(BASE)
   if (!res.ok) throw new Error('Failed to fetch students')
   return res.json()
 }
 
 export async function createStudent(student) {
-  const res = await fetch(BASE, {
+  const res = await safeFetch(BASE, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(student),
@@ -20,7 +20,7 @@ export async function createStudent(student) {
 }
 
 export async function updateStudent(id, student) {
-  const res = await fetch(`${BASE}/${id}`, {
+  const res = await safeFetch(`${BASE}/${id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(student),
@@ -38,7 +38,7 @@ export async function deleteStudent(id) {
 }
 
 export async function bulkCreateStudents(students) {
-  const res = await fetch(`${BASE}/bulk`, {
+  const res = await safeFetch(`${BASE}/bulk`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(students),

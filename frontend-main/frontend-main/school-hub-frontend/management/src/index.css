@@ -231,3 +231,12 @@ tr:hover td { background: #fafaf9; }
 .chart-placeholder .chart-hint  { font-size: 11px; opacity: 0.6; }
 
 input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--accent); cursor: pointer; }
+
+/* Phase 1 (mobile): tab bars scroll sideways instead of widening the page; touch-sized tabs on phones */
+.tab-bar { max-width: 100%; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.tab-bar::-webkit-scrollbar { display: none; }
+.tab-btn { flex-shrink: 0; }
+@media (max-width: 640px) {
+  .tab-btn { min-height: 40px; padding: 8px 14px; }
+  .page-header { flex-wrap: wrap; gap: 10px; }
+}

@@ -1,8 +1,9 @@
 import styles from './MgmtHeader.module.css'
 
-export default function MgmtHeader({ title, onNavigate, connected = false }) {
+export default function MgmtHeader({ title, onMenu, onNavigate, connected = false }) {
   return (
     <header className={styles.header}>
+      <button className={styles.menuBtn} onClick={onMenu} aria-label="Open menu" aria-controls="main-menu">☰</button>
       <div>
         <h1 className={styles.title}>{title}</h1>
         <div className={styles.breadcrumb}>SchoolHub ERP · Management</div>
