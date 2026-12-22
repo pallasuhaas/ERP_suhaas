@@ -90,6 +90,24 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.BAD_REQUEST, "Missing required parameter '" + e.getParameterName() + "'.", req);
     }
 
+    // 413 — upload over spring.servlet.multipart.max-file-size (20 MB)
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<Map<String, Object>> tooLarge(Exception e, HttpServletRequest req) {
+        return error(HttpStatus.PAYLOAD_TOO_LARGE, "The file is larger than 20 MB.", req);
+    }
+
+    // 400 — multipart upload without the "file" part
+    @ExceptionHandler(org.springframework.web.multipart.support.MissingServletRequestPartException.class)
+    public ResponseEntity<Map<String, Object>> missingPart(org.springframework.web.multipart.support.MissingServletRequestPartException e, HttpServletRequest req) {
+        return error(HttpStatus.BAD_REQUEST, "Choose a file to upload.", req);
+    }
+
+    // 400 — not a multipart request where one is expected
+    @ExceptionHandler(org.springframework.web.multipart.MultipartException.class)
+    public ResponseEntity<Map<String, Object>> badMultipart(org.springframework.web.multipart.MultipartException e, HttpServletRequest req) {
+        return error(HttpStatus.BAD_REQUEST, "Choose a file to upload.", req);
+    }
+
     // 409 / 400 — database constraint (duplicate, still referenced, NOT NULL, too long)
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<Map<String, Object>> integrity(DataIntegrityViolationException e, HttpServletRequest req) {

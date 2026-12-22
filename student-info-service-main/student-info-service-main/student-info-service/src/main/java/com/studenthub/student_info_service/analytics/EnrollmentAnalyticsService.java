@@ -41,7 +41,7 @@ public class EnrollmentAnalyticsService {
         return yearLabel(start);
     }
 
-    private static String yearLabel(int start) {
+    static String yearLabel(int start) {
         return start + "-" + String.format("%02d", (start + 1) % 100);
     }
 

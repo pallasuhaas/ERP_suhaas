@@ -21,6 +21,8 @@ export const getTransportAnalytics = academicYear =>
 export const getEnrollmentAnalytics = academicYear =>
   req(`/api/analytics/enrollment${academicYear ? `?academicYear=${encodeURIComponent(academicYear)}` : ''}`)
 export const getExceptions = () => req('/api/analytics/exceptions')
+export const getStaffAnalytics = academicYear =>
+  req(`/api/analytics/staff${academicYear ? `?academicYear=${encodeURIComponent(academicYear)}` : ''}`)
 export const getStudents    = () => req('/api/students')
 export const getTickets     = () => req('/api/tickets')
 export const getVehicles    = () => req('/api/vehicles')
@@ -38,4 +40,5 @@ export const FEE_TYPE_LABEL = {
 }
 export const MODE_LABEL = { UPI: 'UPI', CARD: 'Card', BANK_TRANSFER: 'Net banking', CASH: 'Cash', OTHER: 'Other' }
 export const EXIT_REASON_LABEL = { TRANSFERRED: 'Transferred to another school', RELOCATED: 'Family relocated', FEE_ISSUES: 'Fee issues', ACADEMIC: 'Academic', OTHER: 'Other' }
+export const STAFF_EXIT_REASON_LABEL = { RESIGNED: 'Resigned', RETIRED: 'Retired', CONTRACT_ENDED: 'Contract ended', TERMINATED: 'Terminated', OTHER: 'Other' }
 export const DISCOUNT_LABEL = { SIBLING: 'Sibling discount', MERIT: 'Merit scholarship', STAFF_CHILD: 'Staff concession', OTHER: 'Need-based' }

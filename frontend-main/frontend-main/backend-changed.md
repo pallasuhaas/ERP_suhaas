@@ -391,6 +391,61 @@ Read-only. There are no new tables or columns. Each service reports problems in 
 
 ---
 
+## 2026-12-19 — Staff module + Staff analytics, and a working Documents & Reports page
+
+**Approved by:** developer (pallasuhaas). The implementation plan was approved with these choices: staff lives in student-info-service; version 1 covers core details plus joining and leaving; uploads are stored on server disk; reports come in Excel and PDF; everything goes on one branch.
+**Branch:** `feat/staff-documents-reports`
+
+### student-info-service: Staff
+| File | Change |
+|------|--------|
+| new `data/model/Staff.java`, `StaffType`, `StaffStatus`, `StaffExitReason`, `StaffRepository`, `StaffService`, `StaffController` | Table `staff`. **Endpoints:** `GET /api/staff[?status=]`, `GET/PUT/DELETE /api/staff/{id}`, `POST /api/staff`, `POST /{id}/exit` (body `{exitDate, exitReason}`) and `POST /{id}/rejoin`. **Rules:** the employee code is unique and upper-cased (409 if taken); the phone has 10 digits; the email is optional (blank counts as none); the joining date can't be in the future. Leaving works like it does for students: only an active member can leave (409 otherwise), and the date can't be in the future or before joining (400). `PUT` never changes status or the exit fields. Enums are stored as varchar. |
+| new `analytics/StaffAnalytics{Service,Controller,Response}.java` | `GET /api/analytics/staff?academicYear=&asOf=`. It returns headcount (teaching and non-teaching), headcount a year earlier, **students per teacher** (students on roll, using the same rule as Enrollment, ÷ teaching staff), joined and left this year, attrition (leavers ÷ headcount on 31 March), average tenure, breakdowns by department, designation and gender, monthly joined/left/headcount, leavers by reason, and the staff directory. It reuses the Enrollment helpers for academic years. |
+
+### student-info-service: Documents
+| File | Change |
+|------|--------|
+| new `data/model/StoredDocument.java`, `DocumentScope`, `DocumentCategory`, `StoredDocumentRepository` | Table `stored_document`. It holds the details only; the bytes are on disk under `app.documents.dir` (default `./data/documents`, git-ignored) with a generated name. The client never sees that name and it never forms a path. |
+| new `service/DocumentStorageService.java` | Upload, list, download and delete. **Type check:** the type must match **both** the extension and the file's first bytes, so a renamed file is rejected. The library accepts PDF, XLSX and DOCX; student documents accept PDF, JPG, PNG and DOCX. **Size:** 20 MB at most (413 with a message). File names are cleaned to be safe in a header. |
+| new `controllers/DocumentController.java` (`/api/documents`), `controllers/StudentDocumentController.java` (`/api/student-documents`) | **Library:** `GET [?category&q]`, multipart `POST` (`file`, `name`, `category`), `GET /{id}/download` and `DELETE /{id}`. **Student documents:** `GET/POST /student/{studentId}` and `GET /{id}/download`, `DELETE /{id}`. This builds the backend the admin portal was already calling. Each endpoint serves only its own kind of document (404 otherwise). |
+| `service/StudentService.java` | A permanent student delete also removes that student's documents and files. |
+| `exception/GlobalExceptionHandler.java` | 413 for uploads over 20 MB; 400 "Choose a file to upload." for a missing or invalid multipart request. |
+| `application.properties` | `app.documents.dir`, `spring.servlet.multipart.max-file-size=20MB`, and `server.tomcat.max-swallow-size=50MB`. The last one makes an oversized upload get the 413 message instead of a dropped connection. |
+
+### student-info-service: Reports
+| File | Change |
+|------|--------|
+| `pom.xml` | Adds `org.apache.poi:poi-ooxml` 5.2.5 (Excel) and `com.github.librepdf:openpdf` 1.3.30 (PDF). The first build after pulling needs internet access to download them. |
+| new `reports/ReportModel`, `XlsxRenderer`, `PdfRenderer`, `ReportFormat`, `ReportsService`, `ReportsController`; `client/AnalyticsClient`; `analytics/AcademicYears` | `GET /api/reports` lists 9 reports. `GET /api/reports/{key}?format=xlsx\|pdf&academicYear=` downloads one, named like `fee-summary-2026-27.xlsx`. **One model, two renderers:** each report is built once. **Excel:** a Summary sheet plus one sheet per section, with a frozen and filterable header, real numbers and dates, and the rupee amount in Indian grouping. **PDF:** A4 landscape with KPI boxes, tables whose headers repeat on each page, and page numbers; amounts show as "Rs" because the base PDF fonts have no rupee glyph. **Data:** fee and transport reports read those services' analytics; if a service is down the download returns 503 with a message. Enrollment, staff and exceptions reports read this service directly. A bad format or year gets 400; an unknown report gets 404. |
+
+### Fix to the Exceptions report (in `main`)
+* **Indian grouping in item text:** amounts in the item text now use Indian grouping, like "₹2,85,300". Java's `NumberFormat` can't group unevenly, so it produced "₹285,300". Fixed in `ExceptionsService` (student-info-service) and `FeeExceptionsService` (payment-service).
+
+### Frontend
+* **Admin portal:**
+  * New **🧑‍🏫 Staff** page (`pages/Staff.jsx`, `api/staff.js`): add, edit, search and filter; a **Mark as left** dialog; **Rejoin**; delete.
+  * **Student edit form:** document uploads now work. Each document name is a download link, delete asks first, and errors show the server's reason.
+  * The Vite proxy adds `/api/staff` and `/api/student-documents`.
+* **Management portal:**
+  * New **Staff Analytics** page with Overview and Directory & Movement tabs, plus CSV export.
+  * **Executive Dashboard:** a Teaching Staff card and a quick link.
+  * **Documents & Reports page rewritten:** a real upload form (drag-and-drop, type and size checked first), category pills with counts, search and format filter, download and delete. A grid of 9 reports, each with Excel and PDF buttons and a year picker. Both pages now show "● Live data".
+  * The Vite proxy adds `/api/analytics/staff`, `/api/documents`, `/api/student-documents` and `/api/reports`.
+
+### Demo data
+* `seed_demo_data.py` gains two options; a fresh seed includes both, and `--remove` deletes them:
+  * **`--add-staff-data`:** 23 staff (17 teaching, 6 non-teaching). 4 joined this year, 2 left this year (resigned, retired) and 1 left last year.
+  * **`--add-documents-data`:** 5 institution documents, one per category. They are small real PDF, XLSX and DOCX files generated by the script.
+
+**Database:** new tables `staff` and `stored_document`, created by `ddl-auto=update`. The demo staff and documents are already in the local `school_hub` database, and the 5 demo files are in `student-info-service/data/documents`.
+**Action needed:**
+* Restart **student-info-service from its project folder**, so it finds `data/documents`.
+* Restart **payment-service** (for the grouping fix).
+* Restart both dev servers.
+* The first `mvnw` build downloads POI and OpenPDF.
+
+---
+
 ## Future Change Requests
 
 All future changes to any backend repo must be logged here with:

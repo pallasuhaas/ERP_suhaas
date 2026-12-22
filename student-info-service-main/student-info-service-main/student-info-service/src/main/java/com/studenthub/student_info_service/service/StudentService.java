@@ -30,6 +30,7 @@ public class StudentService {
     private final StudentProfileSnapshotRepository snapshotRepository;
     private final UserAccountRepository userAccountRepository;
     private final CrossServiceRecords crossServiceRecords;
+    private final DocumentStorageService documentStorage;
 
     public StudentService(StudentRepository repository,
                           GuardianRepository guardianRepository,
@@ -38,7 +39,8 @@ public class StudentService {
                           EnrollmentRepository enrollmentRepository,
                           StudentProfileSnapshotRepository snapshotRepository,
                           UserAccountRepository userAccountRepository,
-                          CrossServiceRecords crossServiceRecords) {
+                          CrossServiceRecords crossServiceRecords,
+                          DocumentStorageService documentStorage) {
         this.repository = repository;
         this.guardianRepository = guardianRepository;
         this.addressRepository = addressRepository;
@@ -47,6 +49,7 @@ public class StudentService {
         this.snapshotRepository = snapshotRepository;
         this.userAccountRepository = userAccountRepository;
         this.crossServiceRecords = crossServiceRecords;
+        this.documentStorage = documentStorage;
     }
 
     public List<Student> getAllStudents() {
@@ -215,7 +218,7 @@ public class StudentService {
      * BUG-010 soft delete.
      * - Active student  -> archived (nothing is removed, other services keep valid references). Returns "ARCHIVED".
      * - Archived student -> removed for good, together with its guardians/addresses/contacts/enrollments/snapshots/
-     *   user account, but only if payment/transport/notification hold no records for it (409 otherwise). Returns "DELETED".
+     *   user account and uploaded documents, but only if payment/transport/notification hold no records for it (409 otherwise). Returns "DELETED".
      */
     @Transactional
     public String deleteStudent(Long id) {
@@ -238,6 +241,7 @@ public class StudentService {
         enrollmentRepository.deleteByStudentStudentId(id);
         snapshotRepository.deleteByStudentStudentId(id);
         userAccountRepository.findByStudentStudentId(id).ifPresent(userAccountRepository::delete);
+        documentStorage.deleteForStudent(id);          // uploaded student documents and their files
         repository.delete(student);
         return "DELETED";
     }

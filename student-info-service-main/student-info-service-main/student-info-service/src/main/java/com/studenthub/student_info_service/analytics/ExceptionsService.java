@@ -258,6 +258,13 @@ public class ExceptionsService {
 
     /** ₹2,85,300 (Indian digit grouping) for amounts inside item text */
     static String inr(double amount) {
-        return "₹" + java.text.NumberFormat.getIntegerInstance(new java.util.Locale("en", "IN")).format(Math.round(amount));
+        long n = Math.round(Math.abs(amount));
+        String s = Long.toString(n);
+        if (s.length() > 3) {
+            StringBuilder head = new StringBuilder(s.substring(0, s.length() - 3));
+            for (int i = head.length() - 2; i > 0; i -= 2) head.insert(i, ',');
+            s = head + "," + s.substring(s.length() - 3);
+        }
+        return (amount < 0 && n != 0 ? "-" : "") + "₹" + s;
     }
 }

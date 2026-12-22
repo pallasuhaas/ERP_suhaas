@@ -5,6 +5,7 @@ const NAV = [
   { id: 'fee',       icon: '💰', label: 'Fee Analytics' },
   { id: 'transport', icon: '🚌', label: 'Transport Analytics' },
   { id: 'enrollment', icon: '🎓', label: 'Enrollment Analytics' },
+  { id: 'staff',      icon: '🧑‍🏫', label: 'Staff Analytics' },
   { id: 'exceptions', icon: '🚩', label: 'Exceptions' },
   { id: 'documents', icon: '📂', label: 'Documents & Reports' },
 ]
