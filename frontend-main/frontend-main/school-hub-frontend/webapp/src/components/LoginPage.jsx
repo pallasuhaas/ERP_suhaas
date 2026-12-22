@@ -144,6 +144,7 @@ export default function LoginPage({ onLogin }) {
             <p className={styles.footer}>
               Protected with MFA · End-to-end encrypted
             </p>
+            <a className={styles.enquireLink} href="/enquire">New to the school? Make an admission enquiry →</a>
           </form>
         ) : (
           <form className={styles.form} onSubmit={handleVerify}>

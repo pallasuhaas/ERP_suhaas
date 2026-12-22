@@ -65,6 +65,10 @@ public class ExceptionsService {
                     "High-severity incidents open for more than 24 hours, or any incident open more than 7 days.", List.of("transport")),
             new Rule("STU_LEFT_TRANSPORT", "TRANSPORT", "Leavers still on transport",
                     "Students who left but still have an active transport assignment.", List.of("transport")),
+            new Rule("INQ_FOLLOWUP_OVERDUE", "ADMISSIONS", "Enquiry follow-ups overdue",
+                    "Open admission enquiries whose follow-up date has passed. High after 7 days.", List.of()),
+            new Rule("INQ_UNASSIGNED", "ADMISSIONS", "Enquiries nobody owns",
+                    "Open enquiries older than 2 days with no staff member assigned. Medium after 7 days.", List.of()),
             new Rule("TICKET_STALE", "COMMUNICATION", "Tickets waiting",
                     "Open or in-progress support tickets with no activity for more than 3 days. High after 7 days.", List.of("notification")),
             new Rule("CHAT_UNANSWERED", "COMMUNICATION", "Unread parent messages",
@@ -78,14 +82,17 @@ public class ExceptionsService {
     private final StudentRepository studentRepository;
     private final GuardianRepository guardianRepository;
     private final ClassCapacityRepository capacityRepository;
+    private final com.studenthub.student_info_service.inquiry.InquiryRepository inquiryRepository;
     private final ServiceExceptionsClient client;
 
     public ExceptionsService(StudentRepository studentRepository, GuardianRepository guardianRepository,
-                             ClassCapacityRepository capacityRepository, ServiceExceptionsClient client) {
+                             ClassCapacityRepository capacityRepository, ServiceExceptionsClient client,
+                             com.studenthub.student_info_service.inquiry.InquiryRepository inquiryRepository) {
         this.studentRepository = studentRepository;
         this.guardianRepository = guardianRepository;
         this.capacityRepository = capacityRepository;
         this.client = client;
+        this.inquiryRepository = inquiryRepository;
     }
 
     private static boolean left(Student s) {
@@ -120,6 +127,23 @@ public class ExceptionsService {
 
         List<RemoteItem> raw = new ArrayList<>();
         remote.values().stream().filter(Result::ok).forEach(r -> raw.addAll(r.report().items() == null ? List.of() : r.report().items()));
+
+        // ── admissions: enquiry follow-ups overdue, enquiries nobody owns ──
+        for (var inq : inquiryRepository.findAll()) {
+            if (!inq.getStatus().isOpen()) continue;
+            String who = inq.getChildName() + " (grade " + inq.getGradeSought() + ", " + inq.getParentName() + ", " + inq.getPhone() + ")";
+            if (inq.getNextFollowUp() != null && inq.getNextFollowUp().isBefore(today)) {
+                long late = ChronoUnit.DAYS.between(inq.getNextFollowUp(), today);
+                raw.add(new RemoteItem("INQ_FOLLOWUP_OVERDUE", late > 7 ? "HIGH" : "MEDIUM",
+                        "Follow-up " + late + (late == 1 ? " day" : " days") + " overdue", who + " · " + inq.getStatus().name().replace('_', ' ').toLowerCase(),
+                        null, "INQUIRY", inq.getInquiryId(), null, late, inq.getNextFollowUp()));
+            }
+            long age = ChronoUnit.DAYS.between(inq.getCreatedAt().toLocalDate(), today);
+            if (inq.getAssignedStaffId() == null && age > 2) {
+                raw.add(new RemoteItem("INQ_UNASSIGNED", age > 7 ? "MEDIUM" : "LOW", "Enquiry unassigned for " + age + " days",
+                        who + " · assign it to someone in Admin → Inquiries", null, "INQUIRY", inq.getInquiryId(), null, age, inq.getCreatedAt().toLocalDate()));
+            }
+        }
 
         // ── students: no parent phone, no section, class over capacity ──
         Set<Long> withPhone = guardianRepository.findAll().stream()

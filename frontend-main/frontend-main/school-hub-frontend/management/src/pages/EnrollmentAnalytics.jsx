@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import styles from './EnrollmentAnalytics.module.css'
 import { GroupedBars, HBars, LineChart, MultiLine, SegmentBar, StackBars, pct } from '../components/charts'
 import { getEnrollmentAnalytics, EXIT_REASON_LABEL } from '../api/analytics'
+import InquiryFunnel from './InquiryFunnel'
 
 // categorical slots 1-3 (validated all-pairs); "last year" uses the light step of the same blue ramp
 const GENDER_SERIES = [
@@ -103,18 +104,20 @@ export default function EnrollmentAnalytics() {
         {data && <button className="btn-secondary" onClick={exportClasses}>⬇ Export Report</button>}
       </div>
 
-      <div className={styles.filterRow}>
+      {tab !== 'inquiries' && <div className={styles.filterRow}>
         <select className="filter-select" value={year} onChange={e => setYear(e.target.value)} aria-label="Academic year">
           {yearOptions.map(y => <option key={y} value={y}>AY {y.replace('-', '–')}</option>)}
         </select>
-      </div>
+      </div>}
 
       <div className="tab-bar">
-        {[['overview', '📈 Overview'], ['classes', '🏫 Class Strength'], ['leavers', '🚪 Leavers & Retention']]
+        {[['overview', '📈 Overview'], ['classes', '🏫 Class Strength'], ['leavers', '🚪 Leavers & Retention'], ['inquiries', '📥 Enquiries']]
           .map(([id, label]) => <button key={id} className={`tab-btn ${tab === id ? 'active' : ''}`} onClick={() => setTab(id)}>{label}</button>)}
       </div>
 
-      {error && <div className="card" style={{ color: 'var(--red)' }}>⚠ Couldn't load enrollment analytics: {error}</div>}
+      {tab === 'inquiries' && <InquiryFunnel thisYear={thisYear} />}
+
+      {tab !== 'inquiries' && error && <div className="card" style={{ color: 'var(--red)' }}>⚠ Couldn't load enrollment analytics: {error}</div>}
       {loading && !data && <div className="card" style={{ color: 'var(--ink-muted)' }}>Loading…</div>}
 
       {/* ── Overview ── */}
@@ -281,7 +284,7 @@ export default function EnrollmentAnalytics() {
         </div>
       )}
 
-      {data && data.notes.length > 0 && (
+      {tab !== 'inquiries' && data && data.notes.length > 0 && (
         <ul className={styles.notes}>{data.notes.map(n => <li key={n}>{n}</li>)}</ul>
       )}
     </div>

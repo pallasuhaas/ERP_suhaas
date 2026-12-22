@@ -10,7 +10,7 @@ export const SEVERITY = {
   LOW:    { label: 'Low',    color: '#fab219', badge: 'muted' },
 }
 const CATEGORIES = [
-  ['FEES', '💰 Fees'], ['STUDENTS', '🎓 Students'], ['TRANSPORT', '🚌 Transport'], ['COMMUNICATION', '💬 Communication'],
+  ['FEES', '💰 Fees'], ['ADMISSIONS', '📥 Admissions'], ['STUDENTS', '🎓 Students'], ['TRANSPORT', '🚌 Transport'], ['COMMUNICATION', '💬 Communication'],
 ]
 const CAT_LABEL = Object.fromEntries(CATEGORIES.map(([k, l]) => [k, l.split(' ').slice(1).join(' ')]))
 const PAGE = 50

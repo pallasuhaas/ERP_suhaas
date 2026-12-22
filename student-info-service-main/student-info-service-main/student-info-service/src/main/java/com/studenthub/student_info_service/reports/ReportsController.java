@@ -22,9 +22,12 @@ public class ReportsController {
     private final XlsxRenderer xlsx;
     private final PdfRenderer pdf;
     private final com.studenthub.student_info_service.academicyear.AcademicYearService years;
+    private final com.studenthub.student_info_service.inquiry.InquiryAnalytics.Analyzer inquiries;
 
     public ReportsController(ReportsService service, XlsxRenderer xlsx, PdfRenderer pdf,
-                             com.studenthub.student_info_service.academicyear.AcademicYearService years) {
+                             com.studenthub.student_info_service.academicyear.AcademicYearService years,
+                             com.studenthub.student_info_service.inquiry.InquiryAnalytics.Analyzer inquiries) {
+        this.inquiries = inquiries;
         this.service = service;
         this.xlsx = xlsx;
         this.pdf = pdf;
@@ -51,6 +54,7 @@ public class ReportsController {
         LocalDate today = LocalDate.now();
         String year = academicYear == null || academicYear.isBlank()
                 ? years.current().getYearLabel()      // the year marked current in Settings (BUG-020b)
+                : key.equals("inquiries") ? inquiries.requireYear(academicYear)   // enquiries are for years that haven't started
                 : com.studenthub.student_info_service.analytics.AcademicYears.validate(academicYear, today);
         ReportModel model = service.build(key, year);
         byte[] body = fmt.equals("pdf") ? pdf.render(model) : xlsx.render(model);

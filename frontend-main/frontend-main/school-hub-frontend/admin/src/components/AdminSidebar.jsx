@@ -3,6 +3,7 @@ import styles from './AdminSidebar.module.css'
 
 const NAV = [
   { id: 'dashboard',     icon: '📊', label: 'Dashboard' },
+  { id: 'inquiries',     icon: '📥', label: 'Enquiries' },
   { id: 'students',      icon: '👥', label: 'Students' },
   { id: 'staff',         icon: '🧑‍🏫', label: 'Staff' },
   { id: 'finance',       icon: '💰', label: 'Finance' },

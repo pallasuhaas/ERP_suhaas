@@ -10,6 +10,7 @@ import Chat from './pages/Chat'
 import Receipt from './pages/Receipt'
 import Help from './pages/Help'
 import Settings from './pages/Settings'
+import Enquire from './pages/Enquire'
 import styles from './App.module.css'
 
 const NAV_PAGES = ['home', 'fees', 'bus', 'alerts', 'chat']
@@ -68,6 +69,9 @@ export default function App() {
     setCurrentPage(page)
     window.scrollTo(0, 0)
   }
+
+  // the public admission enquiry form needs no login (link it from the school website as /enquire)
+  if (window.location.pathname.replace(/\/+$/, '') === '/enquire') return <Enquire />
 
   if (!loggedIn) {
     return <LoginPage onLogin={handleLogin} />

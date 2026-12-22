@@ -482,6 +482,42 @@ Read-only. There are no new tables or columns. Each service reports problems in 
 
 ---
 
+## 2026-12-22 — Phase 2 Inquiry: admission enquiries (pipeline, public form, analytics)
+
+**Approved by:** developer (pallasuhaas). Phase 2 of the approved admin-modules plan.
+**Branch:** `feat/phase2-inquiry`
+
+### student-info-service
+| File | Change |
+|------|--------|
+| new `inquiry/Inquiry`, `InquiryActivity`, `InquiryStatus`, `InquirySource`, `ActivityType`, repositories | **Tables:** `inquiry` and `inquiry_activity`, indexed on status, phone, follow-up date, assigned staff and created date. **Statuses:** NEW → CONTACTED → VISIT_SCHEDULED → APPLIED → ADMITTED, plus LOST. **Sources:** WEBSITE, WALK_IN, PHONE, REFERRAL, SOCIAL, OTHER. **Validation:** the phone is 10 digits (spaces, dashes and +91 removed); the grade is 1–12; email is optional. |
+| new `inquiry/InquiryService`, `InquiryController` | **Endpoints:** `GET /api/inquiries` (paged, at most 200 per page; filters `status` (CSV), `source`, `grade`, `assigned` (id or `none`), `due`, `q`; `sort=followUp\|created`), `GET /summary`, `GET/PUT/DELETE /{id}`, `POST /api/inquiries`, `POST /{id}/status`, `/{id}/activities`, `/{id}/assign`, `/{id}/convert`, `/{id}/admitted`. **Status rules:** LOST needs a reason; VISIT_SCHEDULED needs a date; ADMITTED is reached only through `/admitted` with an existing student, and is then final (409). **Activities:** the first call, visit or email moves NEW to CONTACTED. **Duplicates:** the same phone and child name within 60 days is flagged. All writes are audited. |
+| `inquiry/InquiryController` (public) | `POST /api/public/inquiries` returns 202 with a fixed "received" message. **Abuse checks:** a hidden honeypot field, and the form must have taken at least 3 seconds (and less than 24 hours) to fill. A failed check returns the same reply but saves nothing. |
+| new `inquiry/InquiryAnalytics` | `GET /api/analytics/inquiries?academicYear=&asOf=` returns the summary, the funnel by furthest stage reached, conversion by source, months, lost reasons and enquiries by grade. Any configured academic year is accepted, including next year. |
+| `config/RateLimitFilter`, `application.properties` | Public enquiry submissions are limited to 5 per IP per hour (`app.rate-limit.inquiry-requests`, `inquiry-window`), returning 429 with `Retry-After`. |
+| `analytics/ExceptionsService` | New ADMISSIONS checks: `INQ_FOLLOWUP_OVERDUE` (HIGH when more than 7 days overdue) and `INQ_UNASSIGNED` (open, unassigned, older than 2 days). There are now 20 checks. |
+| `reports/ReportsService`, `ReportsController` | New "Admission Enquiries" report (Excel/PDF). There are now 10 reports. |
+
+### Frontend
+* **Admin:**
+  * New **📥 Enquiries** page: summary tiles, filters, pipeline columns on desktop and a list on phones (below 900px).
+  * The enquiry panel has assign, quick status buttons, an activity log and a timeline.
+  * **🎓 Convert to admission** opens the Students add form prefilled. Saving the student marks the enquiry Admitted.
+  * The Vite proxy adds `/api/inquiries`.
+* **Parent webapp:** new public page `/enquire`, usable without logging in. It's phone-first with a thank-you screen, and the login page links to it. The Vite proxy adds `/api/public`.
+* **Management:**
+  * Enrollment Analytics gets a **📥 Enquiries** tab with the funnel and conversion by source.
+  * Exceptions gets a **📥 Admissions** card.
+  * The Vite proxy adds `/api/analytics/inquiries`.
+
+### Demo data
+`seed_demo_data.py --add-inquiries-data` adds 16 enquiries for next year, plus 5 admitted ones linked to this year's new demo students. These are included in the full seed and removed with the demo data.
+
+**Database:** new tables `inquiry` and `inquiry_activity`, created by `ddl-auto=update`.
+**Action needed:** restart student-info-service and the admin, management and webapp dev servers.
+
+---
+
 ## Future Change Requests
 
 All future changes to any backend repo must be logged here with:

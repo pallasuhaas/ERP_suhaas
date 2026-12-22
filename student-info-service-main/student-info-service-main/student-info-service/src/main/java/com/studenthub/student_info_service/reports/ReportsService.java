@@ -37,6 +37,7 @@ public class ReportsService {
             new ReportInfo("route-performance", "Route Performance", "Occupancy, on-time rate, missed pickups and running cost per route.", "Transport", true),
             new ReportInfo("incidents", "Incident Summary", "Incidents by type and route, and the full incident log.", "Transport", true),
             new ReportInfo("enrollment", "Enrollment & Class Strength", "Students on roll, class-wise strength and fill, admissions and leavers by month.", "Students", true),
+            new ReportInfo("inquiries", "Admission Enquiries", "Enquiry funnel, conversion by source, lost reasons and every enquiry for the year.", "Students", true),
             new ReportInfo("staff", "Staff", "Headcount by department, joiners and leavers by month, and the staff directory.", "Staff", true),
             new ReportInfo("exceptions", "Exceptions", "Everything that currently needs attention, with the rule behind each check.", "Overview", false));
 
@@ -49,16 +50,22 @@ public class ReportsService {
     private static final Map<String, String> STUDENT_EXIT = Map.of("TRANSFERRED", "Transferred to another school", "RELOCATED", "Family relocated", "FEE_ISSUES", "Fee issues", "ACADEMIC", "Academic", "OTHER", "Other");
     private static final Map<String, String> STAFF_EXIT = Map.of("RESIGNED", "Resigned", "RETIRED", "Retired", "CONTRACT_ENDED", "Contract ended", "TERMINATED", "Terminated", "OTHER", "Other");
     private static final Map<String, String> CLASS_FLAG = Map.of("OVER", "Over capacity", "FULL", "Full", "UNDER", "Under-filled", "OK", "OK", "NO_CAPACITY", "No capacity set");
-    private static final Map<String, String> CATEGORY = Map.of("FEES", "Fees", "STUDENTS", "Students", "TRANSPORT", "Transport", "COMMUNICATION", "Communication");
+    private static final Map<String, String> CATEGORY = Map.of("FEES", "Fees", "STUDENTS", "Students", "TRANSPORT", "Transport", "COMMUNICATION", "Communication", "ADMISSIONS", "Admissions");
 
     private final AnalyticsClient analytics;
     private final EnrollmentAnalyticsService enrollment;
     private final StaffAnalyticsService staff;
     private final ExceptionsService exceptions;
     private final StudentRepository studentRepository;
+    private final com.studenthub.student_info_service.inquiry.InquiryAnalytics.Analyzer inquiryAnalytics;
+    private final com.studenthub.student_info_service.inquiry.InquiryRepository inquiryRepository;
 
     public ReportsService(AnalyticsClient analytics, EnrollmentAnalyticsService enrollment, StaffAnalyticsService staff,
-                          ExceptionsService exceptions, StudentRepository studentRepository) {
+                          ExceptionsService exceptions, StudentRepository studentRepository,
+                          com.studenthub.student_info_service.inquiry.InquiryAnalytics.Analyzer inquiryAnalytics,
+                          com.studenthub.student_info_service.inquiry.InquiryRepository inquiryRepository) {
+        this.inquiryAnalytics = inquiryAnalytics;
+        this.inquiryRepository = inquiryRepository;
         this.analytics = analytics;
         this.enrollment = enrollment;
         this.staff = staff;
@@ -88,6 +95,7 @@ public class ReportsService {
             case "incidents" -> incidents(info, year);
             case "enrollment" -> enrollmentReport(info, year);
             case "staff" -> staffReport(info, year);
+            case "inquiries" -> inquiryReport(info, year);
             default -> exceptionsReport(info);
         };
     }
@@ -257,6 +265,32 @@ public class ReportsService {
                         "LEFT".equals(r.status()) ? "Left" : r.joinedThisYear() ? "Joined this year" : "On staff", r.tenureYears())).toList(), "No staff on record.");
         return model(info, year, a.asOf().toString(), kpis, List.of(depts, months, dir), a.notes());
     }
+
+    private ReportModel inquiryReport(ReportInfo info, String year) {
+        var a = inquiryAnalytics.analyse(year, LocalDate.now());
+        var s = a.summary();
+        List<Kpi> kpis = List.of(kpi("Enquiries received", grouped(s.received())), kpi("Admitted", grouped(s.admitted())),
+                kpi("Conversion", s.conversionPct() == null ? "—" : ReportFormat.pct(s.conversionPct())), kpi("Still open", grouped(s.open())),
+                kpi("Lost", grouped(s.lost())), kpi("Average days to admit", s.avgDaysToAdmit() == null ? "—" : ReportFormat.decimal(s.avgDaysToAdmit())),
+                kpi("Follow-ups overdue", grouped(s.overdueFollowUps())), kpi("Unassigned", grouped(s.unassigned())));
+        Section funnel = new Section("Funnel", List.of(text("Stage"), col("Enquiries", INT), col("Share of received", PCT)),
+                a.funnel().stream().map(f -> row(f.label(), f.count(), f.pctOfReceived())).toList(), "No enquiries for this year.");
+        Section sources = new Section("By source", List.of(text("Source"), col("Received", INT), col("Admitted", INT), col("Lost", INT), col("Open", INT), col("Conversion", PCT)),
+                a.bySource().stream().map(r -> row(label(INQ_SOURCE, r.source()), r.received(), r.admitted(), r.lost(), r.open(), r.conversionPct())).toList(), "No enquiries for this year.");
+        Section lost = new Section("Lost reasons", List.of(text("Reason"), col("Enquiries", INT)),
+                a.lostReasons().stream().map(r -> row(r.name(), r.count())).toList(), "No enquiries were lost.");
+        Section all = new Section("All enquiries", List.of(col("Received", DATE), text("Child"), text("Grade"), text("Parent"), text("Phone"), text("Source"),
+                text("Status"), col("Next follow-up", DATE), text("Lost reason")),
+                inquiryRepository.findAll().stream().filter(i -> year.equals(i.getAcademicYear()))
+                        .sorted(Comparator.comparing(com.studenthub.student_info_service.inquiry.Inquiry::getCreatedAt).reversed())
+                        .map(i -> row(i.getCreatedAt().toLocalDate(), i.getChildName(), i.getGradeSought(), i.getParentName(), i.getPhone(),
+                                label(INQ_SOURCE, i.getSource().name()), label(INQ_STATUS, i.getStatus().name()), i.getNextFollowUp(), i.getLostReason())).toList(),
+                "No enquiries for this year.");
+        return model(info, year, a.asOf().toString(), kpis, List.of(funnel, sources, lost, all), a.notes());
+    }
+
+    private static final Map<String, String> INQ_SOURCE = Map.of("WEBSITE", "Website", "WALK_IN", "Walk-in", "PHONE", "Phone", "REFERRAL", "Referral", "SOCIAL", "Social media", "OTHER", "Other");
+    private static final Map<String, String> INQ_STATUS = Map.of("NEW", "New", "CONTACTED", "Contacted", "VISIT_SCHEDULED", "Visit scheduled", "APPLIED", "Applied", "ADMITTED", "Admitted", "LOST", "Lost");
 
     private ReportModel exceptionsReport(ReportInfo info) {
         ExceptionsResponse x = exceptions.report(null);

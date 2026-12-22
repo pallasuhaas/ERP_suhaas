@@ -7,6 +7,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api/students':                  { target: 'http://localhost:8091', changeOrigin: true },
+      '/api/public':                    { target: 'http://localhost:8091', changeOrigin: true },
       '/api/guardians':                 { target: 'http://localhost:8091', changeOrigin: true },
       '/api/addresses':                 { target: 'http://localhost:8091', changeOrigin: true },
       '/api/contact-info':              { target: 'http://localhost:8091', changeOrigin: true },
