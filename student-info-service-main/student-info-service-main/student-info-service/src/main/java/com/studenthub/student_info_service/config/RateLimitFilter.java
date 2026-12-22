@@ -26,15 +26,21 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private final int limit;
     private final Duration window;
     private final boolean trustForwardedFor;
+    private final int inquiryLimit;
+    private final Duration inquiryWindow;
 
     public RateLimitFilter(RateLimiter limiter,
                            @Value("${app.rate-limit.public-requests:30}") int limit,
                            @Value("${app.rate-limit.public-window:PT10M}") Duration window,
-                           @Value("${app.rate-limit.trust-forwarded-for:false}") boolean trustForwardedFor) {
+                           @Value("${app.rate-limit.trust-forwarded-for:false}") boolean trustForwardedFor,
+                           @Value("${app.rate-limit.inquiry-requests:5}") int inquiryLimit,
+                           @Value("${app.rate-limit.inquiry-window:PT1H}") Duration inquiryWindow) {
         this.limiter = limiter;
         this.limit = limit;
         this.window = window;
         this.trustForwardedFor = trustForwardedFor;
+        this.inquiryLimit = inquiryLimit;
+        this.inquiryWindow = inquiryWindow;
     }
 
     @Override
@@ -44,7 +50,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     @Override
     protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain) throws ServletException, IOException {
-        long wait = limiter.tryAcquire("public|" + clientIp(req), limit, window);
+        String ip = clientIp(req);
+        long wait = limiter.tryAcquire("public|" + ip, limit, window);
+        // the enquiry form itself: far fewer submissions per IP (spam protection)
+        if (wait == 0 && "POST".equalsIgnoreCase(req.getMethod()) && req.getRequestURI().equals("/api/public/inquiries")) {
+            wait = limiter.tryAcquire("inquiry|" + ip, inquiryLimit, inquiryWindow);
+        }
         if (wait > 0) {
             res.setHeader("Retry-After", String.valueOf(wait));
             ApiErrors.write(res, req, 429, "Too many requests. Please try again in " + (wait >= 60 ? (wait + 59) / 60 + " minutes" : wait + " seconds") + ".");

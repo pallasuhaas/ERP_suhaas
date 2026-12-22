@@ -18,6 +18,7 @@ Creates, through the normal REST APIs (so every validation rule applies):
     without a parent phone, a bus rider who left but is still assigned, a recent failed card payment
   - staff: 17 teachers and 6 non-teaching staff (4 joined this year, 2 left this year, 1 left last year)
   - documents: five institution documents, one per category (3 PDFs, an XLSX fee sheet, a DOCX handbook)
+  - enquiries: 16 for next year at every step (some lost with reasons) + 5 admitted ones linked to this year's new students
 
 Everything created is recorded in demo_manifest.json next to this script, so it can be removed cleanly:
 
@@ -28,6 +29,7 @@ Everything created is recorded in demo_manifest.json next to this script, so it 
     python seed_demo_data.py --add-exceptions-data # add drivers, missing invoices and a few realistic exceptions
     python seed_demo_data.py --add-staff-data      # add demo teachers and non-teaching staff
     python seed_demo_data.py --add-documents-data  # upload five demo institution documents
+    python seed_demo_data.py --add-inquiries-data  # add demo admission enquiries
 
 Service URLs default to the local dev ports; override with --student/--payment/--transport/--notification.
 Run it once: it refuses to seed again while a manifest exists (use --remove first).
@@ -223,6 +225,7 @@ def seed(api, n_students, today):
     seed_exceptions(api, M, today, save)
     seed_staff(api, M, today, save)
     seed_documents(api, M, today, save)
+    seed_inquiries(api, M, today, save)
 
     # ── tickets ──
     print("tickets", flush=True)
@@ -690,6 +693,74 @@ def seed_documents(api, M, today, save):
     save()
 
 
+DEMO_INQUIRIES = [
+    # parent, phone, child, grade, source, status path, lost reason / None, follow-up in N days / None, message
+    ("Anjali Mehta", "9811100001", "Aarav Mehta", "1", "WEBSITE", ["CONTACTED", "VISIT_SCHEDULED"], None, 3, "Looking for Grade 1 next year. Is there a school bus from Hebbal?"),
+    ("Rakesh Nair", "9811100002", "Diya Nair", "3", "WALK_IN", ["CONTACTED", "VISIT_SCHEDULED", "APPLIED"], None, 2, "Visited the campus; wants to know the fee structure."),
+    ("Farah Khan", "9811100003", "Zoya Khan", "6", "REFERRAL", ["CONTACTED"], None, 0, "Referred by the Sharma family (Grade 6)."),
+    ("Prakash Rao", "9811100004", "Vihaan Rao", "2", "PHONE", [], None, 1, "Called about mid-year admission."),
+    ("Meenakshi Iyer", "9811100005", "Ananya Iyer", "9", "WEBSITE", ["CONTACTED", "LOST"], "Fees too high", None, "Asked about science lab facilities."),
+    ("Vikram Singh", "9811100006", "Kabir Singh", "4", "SOCIAL", [], None, None, "Saw the annual day video on Instagram."),
+    ("Sunita Reddy", "9811100007", "Ira Reddy", "1", "WALK_IN", ["CONTACTED", "VISIT_SCHEDULED", "APPLIED"], None, 5, None),
+    ("Arjun Das", "9811100008", "Rohan Das", "7", "PHONE", ["CONTACTED", "LOST"], "Chose another school", None, "Relocating from Pune."),
+    ("Kavya Joshi", "9811100009", "Myra Joshi", "2", "WEBSITE", ["CONTACTED"], None, 4, None),
+    ("Deepak Menon", "9811100010", "Advik Menon", "5", "REFERRAL", ["CONTACTED", "VISIT_SCHEDULED"], None, 6, "Sibling already studies here (Grade 8)."),
+    ("Lakshmi Pillai", "9811100011", "Navya Pillai", "1", "WEBSITE", [], None, None, "Do you have an after-school daycare?"),
+    ("Sanjay Kulkarni", "9811100012", "Shaurya Kulkarni", "8", "WALK_IN", ["CONTACTED", "LOST"], "Distance / transport", None, None),
+    ("Pooja Bhat", "9811100013", "Saanvi Bhat", "3", "PHONE", ["CONTACTED"], None, 2, "Wants a callback after 6 pm."),
+    ("Manoj Shetty", "9811100014", "Reyansh Shetty", "10", "WEBSITE", ["CONTACTED", "LOST"], "No seat in the grade", None, "Board exam year transfer."),
+    ("Geeta Chopra", "9811100015", "Kiara Chopra", "4", "SOCIAL", ["CONTACTED", "VISIT_SCHEDULED"], None, 8, None),
+    ("Ravi Kapoor", "9811100016", "Ishaan Kapoor", "6", "WALK_IN", [], None, 0, "Walk-in on Saturday; brochure given."),
+]
+
+
+def seed_inquiries(api, M, today, save):
+    """Admission enquiries for next academic year across sources and steps; a few admitted (linked to this year's
+    new demo students), a few lost with reasons, follow-ups spread over the coming days."""
+    M.setdefault("inquiries", [])
+    staff = [api.ok("GET", "student", f"/api/staff/{i}") for i in M.get("staff", [])]
+    owners = [s["staffId"] for s in staff if s["status"] == "ACTIVE" and s["designation"] in ("Office Manager", "Receptionist")]
+    years = api.ok("GET", "student", "/api/academic-years")
+    current = next(y for y in years if y["isCurrent"])["yearLabel"]
+    nxt = sorted(y["yearLabel"] for y in years if y["yearLabel"] > current)
+    target = nxt[0] if nxt else current
+    print("inquiries ", end="", flush=True)
+    for k, (parent, phone, child, grade, source, path, lost, follow, msg) in enumerate(DEMO_INQUIRIES):
+        body = {"parentName": parent, "phone": phone, "childName": child, "gradeSought": grade, "academicYear": target, "source": source,
+                "message": msg, "assignedStaffId": owners[k % len(owners)] if owners and k % 4 != 3 else None}
+        v = api.ok("POST", "student", "/api/inquiries", body)
+        iid = v["inquiry"]["inquiryId"]
+        M["inquiries"].append(iid)
+        for st in path:
+            req = {"status": st, "note": None}
+            if st == "VISIT_SCHEDULED": req["nextFollowUp"] = (today + timedelta(days=follow or 3)).isoformat()
+            if st == "LOST": req["lostReason"] = lost
+            api.ok("POST", "student", f"/api/inquiries/{iid}/status", req)
+        if path and path[-1] not in ("LOST",) and path[-1] != "VISIT_SCHEDULED":
+            api.ok("POST", "student", f"/api/inquiries/{iid}/activities", {"type": "CALL", "note": "Spoke to the parent; shared the fee structure.",
+                                                                          "nextFollowUp": (today + timedelta(days=follow)).isoformat() if follow is not None else None})
+        elif not path and follow is not None:
+            api.ok("POST", "student", f"/api/inquiries/{iid}/activities", {"type": "NOTE", "note": "Call back as requested.",
+                                                                          "nextFollowUp": (today + timedelta(days=follow)).isoformat()})
+        print(".", end="", flush=True)
+    # this year's admissions that came through enquiries (linked to the demo students admitted this year)
+    students = {s["studentId"]: s for s in api.ok("GET", "student", "/api/students")}
+    new_ones = [students[i] for i in M["students"] if i in students and students[i]["status"] == "ACTIVE"
+                and students[i]["admissionDate"] >= current[:4] + "-04-01"][:5]
+    for k, s in enumerate(new_ones):
+        v = api.ok("POST", "student", "/api/inquiries", {
+            "parentName": f"Parent of {s['firstName']}", "phone": f"98112000{k + 1:02d}", "childName": f"{s['firstName']} {s['lastName']}",
+            "gradeSought": str(s["gradeLevel"]), "academicYear": current, "source": ["WEBSITE", "REFERRAL", "WALK_IN", "PHONE", "WEBSITE"][k],
+            "assignedStaffId": owners[0] if owners else None})
+        iid = v["inquiry"]["inquiryId"]
+        M["inquiries"].append(iid)
+        api.ok("POST", "student", f"/api/inquiries/{iid}/status", {"status": "CONTACTED"})
+        api.ok("POST", "student", f"/api/inquiries/{iid}/admitted", {"studentId": s["studentId"]})
+        print(".", end="", flush=True)
+    print()
+    save()
+
+
 def remove(api):
     if not os.path.exists(MANIFEST):
         sys.exit("No demo_manifest.json - nothing to remove.")
@@ -701,7 +772,7 @@ def remove(api):
              ("discounts", "payment", "/api/discount-policies/"), ("fee_structures", "payment", "/api/fee-structures/"),
              ("assignments", "transport", "/api/transport-assignments/"), ("routes", "transport", "/api/transport-routes/"),
              ("vehicles", "transport", "/api/vehicles/"), ("tickets", "notification", "/api/tickets/"),
-             ("class_capacities", "student", "/api/class-capacities/"), ("drivers", "transport", "/api/drivers/"), ("staff", "student", "/api/staff/"), ("documents", "student", "/api/documents/")]
+             ("class_capacities", "student", "/api/class-capacities/"), ("drivers", "transport", "/api/drivers/"), ("staff", "student", "/api/staff/"), ("documents", "student", "/api/documents/"), ("inquiries", "student", "/api/inquiries/")]
     failed = {}
     for key, svc, path in order:
         bad = [i for i in M.get(key, []) if api.call("DELETE", svc, f"{path}{i}")[0] not in (200, 204, 404)]
@@ -733,6 +804,8 @@ def main():
                     help="add demo teachers and non-teaching staff to an existing demo seed")
     ap.add_argument("--add-documents-data", action="store_true",
                     help="upload five demo institution documents to an existing demo seed")
+    ap.add_argument("--add-inquiries-data", action="store_true",
+                    help="add demo admission enquiries to an existing demo seed")
     ap.add_argument("--students", type=int, default=60)
     ap.add_argument("--today", default=date.today().isoformat(), help="treat this date as today (payments never go past it)")
     ap.add_argument("--student", default="http://localhost:8091")
@@ -788,6 +861,15 @@ def main():
             sys.exit("Documents are already seeded.")
         seed_documents(api, M, date.fromisoformat(a.today), lambda: json.dump(M, open(MANIFEST, "w"), indent=1))
         print(f"added: {len(M['documents'])} documents")
+        return
+    if a.add_inquiries_data:
+        if not os.path.exists(MANIFEST):
+            sys.exit("No demo_manifest.json - run the full seed instead.")
+        M = json.load(open(MANIFEST))
+        if M.get("inquiries"):
+            sys.exit("Enquiries are already seeded.")
+        seed_inquiries(api, M, date.fromisoformat(a.today), lambda: json.dump(M, open(MANIFEST, "w"), indent=1))
+        print(f"added: {len(M['inquiries'])} enquiries")
         return
     if os.path.exists(MANIFEST):
         sys.exit("demo_manifest.json exists - demo data is already seeded. Run with --remove first.")

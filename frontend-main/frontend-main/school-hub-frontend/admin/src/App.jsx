@@ -5,6 +5,7 @@ import AdminHeader from './components/AdminHeader'
 import ErrorBoundary from './components/ErrorBoundary'
 import Dashboard from './pages/Dashboard'
 import Students from './pages/Students'
+import Inquiries from './pages/Inquiries'
 import Staff from './pages/Staff'
 import Finance from './pages/Finance'
 import Transport from './pages/Transport'
@@ -14,6 +15,7 @@ import styles from './App.module.css'
 
 const PAGES = {
   dashboard:     Dashboard,
+  inquiries:     Inquiries,
   students:      Students,
   staff:         Staff,
   finance:       Finance,
@@ -24,6 +26,7 @@ const PAGES = {
 
 const PAGE_TITLES = {
   dashboard:     'Dashboard',
+  inquiries:     'Admission Enquiries',
   students:      'Student Management',
   staff:         'Staff',
   finance:       'Finance',
@@ -35,7 +38,9 @@ const PAGE_TITLES = {
 export default function App() {
   const [loggedIn, setLoggedIn] = useState(false)
   const [currentPage, setCurrentPage] = useState('dashboard')
-  const [navOpen, setNavOpen] = useState(false)   // the menu drawer on phones and tablets (< 900px)
+  const [navOpen, setNavOpen] = useState(false)
+  // details handed from an enquiry to the Add Student form ("Convert to admission")
+  const [admissionPrefill, setAdmissionPrefill] = useState(null)   // the menu drawer on phones and tablets (< 900px)
 
   useEffect(() => {
     if (!navOpen) return
@@ -44,8 +49,9 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [navOpen])
 
-  function handleNavigate(page) {
+  function handleNavigate(page, opts) {
     setNavOpen(false)
+    if (opts?.prefill) setAdmissionPrefill(opts.prefill)
     if (page === '__logout__') { setLoggedIn(false); setCurrentPage('dashboard'); return }
     setCurrentPage(page)
   }
@@ -62,7 +68,8 @@ export default function App() {
         <AdminHeader title={PAGE_TITLES[currentPage]} onNavigate={handleNavigate} onMenu={() => setNavOpen(true)} />
         <main className={styles.main}>
           <ErrorBoundary key={currentPage}>
-            <PageComponent onNavigate={handleNavigate} />
+            <PageComponent onNavigate={handleNavigate}
+              {...(currentPage === 'students' ? { prefill: admissionPrefill, onPrefillUsed: () => setAdmissionPrefill(null) } : {})} />
           </ErrorBoundary>
         </main>
       </div>

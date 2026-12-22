@@ -22,6 +22,7 @@ export default defineConfig({
       '/api/analytics/enrollment':      { target: 'http://localhost:8091', changeOrigin: true },
       '/api/analytics/exceptions':      { target: 'http://localhost:8091', changeOrigin: true },
       '/api/analytics/staff':           { target: 'http://localhost:8091', changeOrigin: true },
+      '/api/analytics/inquiries':       { target: 'http://localhost:8091', changeOrigin: true },
       '/api/documents':                 { target: 'http://localhost:8091', changeOrigin: true },
       '/api/student-documents':         { target: 'http://localhost:8091', changeOrigin: true },
       '/api/reports':                   { target: 'http://localhost:8091', changeOrigin: true },

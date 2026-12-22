@@ -9,6 +9,7 @@ import {
 import { getFeeStructures, createInvoice, deleteInvoice, getInvoicesByStudent } from '../api/finance'
 import { getRoutes, getVehicles, createAssignment, getAssignments } from '../api/transport'
 import { LeaveDialog, LeftStudentsTab, ClassCapacityTab } from './StudentLifecycle'
+import { markInquiryAdmitted } from '../api/inquiries'
 
 // academic year runs April to March: Dec 2026 -> "2026–27"
 function currentAcademicYearLabel() {
@@ -76,7 +77,7 @@ function blankGuardian() {
 const RELATIONSHIPS = ['Parent', 'Father', 'Mother', 'Guardian', 'Grand Parent', 'Other']
 const DOC_TYPES = ['Birth Certificate', 'Aadhaar Card', 'Transfer Certificate', 'Medical Report', 'Photo ID', 'Other']
 
-export default function Students() {
+export default function Students({ prefill, onPrefillUsed }) {
   const [tab, setTab]               = useState('list')
   const [students, setStudents]     = useState([])
   const [loading, setLoading]       = useState(true)
@@ -95,6 +96,19 @@ export default function Students() {
   const [addParentPhone, setAddParentPhone]    = useState('')
   const [addParentName, setAddParentName]      = useState('')
   const [addParentRel,  setAddParentRel]       = useState('Parent')
+  const [fromInquiry, setFromInquiry] = useState(null)   // enquiry id when admitting from Admin → Enquiries
+  const [admitMessage, setAdmitMessage] = useState(null)
+
+  // "Convert to admission": open the Add form with the enquiry's details
+  useEffect(() => {
+    if (!prefill) return
+    setTab('list'); setShowAddForm(true); setFormError(null); setAdmitMessage(null)
+    setFormData({ ...blankForm(), firstName: prefill.firstName || '', lastName: prefill.lastName || '',
+      dateOfBirth: prefill.dateOfBirth || '', gradeLevel: prefill.gradeLevel || '' })
+    setAddParentName(prefill.parentName || ''); setAddParentPhone(prefill.parentPhone || ''); setAddParentRel('Parent')
+    setFromInquiry(prefill.inquiryId)
+    onPrefillUsed?.()
+  }, [prefill])  // eslint-disable-line react-hooks/exhaustive-deps
   const [saving, setSaving]         = useState(false)
   const [formError, setFormError]   = useState(null)
 
@@ -359,6 +373,15 @@ export default function Students() {
           // guardian save failed silently — student was saved
         }
       }
+      if (fromInquiry && newStudent?.studentId) {
+        try {
+          await markInquiryAdmitted(fromInquiry, newStudent.studentId)
+          setAdmitMessage(`${newStudent.firstName} ${newStudent.lastName} admitted. Enquiry #${fromInquiry} is now marked Admitted.`)
+        } catch (e) {
+          setAdmitMessage(`${newStudent.firstName} ${newStudent.lastName} was added, but enquiry #${fromInquiry} couldn't be updated: ${e.message}`)
+        }
+      }
+      setFromInquiry(null)
       setShowAddForm(false)
       setFormData(blankForm())
       setAddParentPhone('')
@@ -772,12 +795,21 @@ export default function Students() {
               <button className="btn-ghost" style={{ fontSize: 12, padding: 0 }} onClick={() => setLeftMessage(null)} aria-label="Dismiss">✕</button>
             </div>
           )}
+          {admitMessage && (
+            <div role="status" style={{ background: 'var(--green-light, #e8f5ec)', color: 'var(--green)', border: '1px solid var(--green)', padding: '8px 12px', borderRadius: 8, fontSize: 13, marginBottom: 12, display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+              <span>✓ {admitMessage}</span>
+              <button className="btn-ghost" style={{ fontSize: 12, padding: 0 }} onClick={() => setAdmitMessage(null)} aria-label="Dismiss">✕</button>
+            </div>
+          )}
           {/* Add Student Form */}
           {showAddForm && (
             <div className={`card ${styles.addForm}`}>
+              {fromInquiry && <div role="note" style={{ background: 'var(--blue-light)', color: 'var(--blue)', padding: '8px 12px', borderRadius: 8, fontSize: 13, marginBottom: 12 }}>
+                Admitting from enquiry #{fromInquiry}. Check the details, add the admission number and section, then save. The enquiry is marked Admitted automatically.
+              </div>}
               <div className={styles.addFormHead}>
                 <span className={styles.addFormTitle}>Add New Student</span>
-                <button className="btn-ghost" onClick={() => { setShowAddForm(false); setFormError(null); setAddParentPhone(''); setAddParentName(''); setAddParentRel('Parent') }}>
+                <button className="btn-ghost" onClick={() => { setShowAddForm(false); setFormError(null); setAddParentPhone(''); setAddParentName(''); setAddParentRel('Parent'); setFromInquiry(null) }}>
                   ✕ Cancel
                 </button>
               </div>
