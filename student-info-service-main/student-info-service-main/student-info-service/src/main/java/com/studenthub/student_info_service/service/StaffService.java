@@ -1,5 +1,6 @@
 package com.studenthub.student_info_service.service;
 
+import com.studenthub.student_info_service.audit.AuditService;
 import com.studenthub.student_info_service.data.model.Staff;
 import com.studenthub.student_info_service.data.model.StaffExitReason;
 import com.studenthub.student_info_service.data.model.StaffStatus;
@@ -18,9 +19,11 @@ import java.util.List;
 public class StaffService {
 
     private final StaffRepository repository;
+    private final AuditService audit;
 
-    public StaffService(StaffRepository repository) {
+    public StaffService(StaffRepository repository, AuditService audit) {
         this.repository = repository;
+        this.audit = audit;
     }
 
     public List<Staff> getAll(StaffStatus status) {
@@ -39,7 +42,9 @@ public class StaffService {
         s.setStatus(StaffStatus.ACTIVE);       // a new record is always active; leaving goes through markLeft
         s.setExitDate(null);
         s.setExitReason(null);
-        return repository.save(s);
+        Staff saved = repository.save(s);
+        audit.record("staff.create", "Staff", saved.getStaffId(), saved.getEmployeeCode() + " " + saved.getFirstName() + " " + saved.getLastName());
+        return saved;
     }
 
     public Staff update(Long id, Staff updated) {
@@ -60,11 +65,14 @@ public class StaffService {
         existing.setDesignation(updated.getDesignation());
         existing.setJoiningDate(updated.getJoiningDate());
         // status, exitDate and exitReason change only through markLeft / rejoin
+        audit.record("staff.update", "Staff", id, existing.getEmployeeCode());
         return repository.save(existing);
     }
 
     public void delete(Long id) {
-        repository.delete(getById(id));
+        Staff s = getById(id);
+        repository.delete(s);
+        audit.record("staff.delete", "Staff", id, s.getEmployeeCode() + " " + s.getFirstName() + " " + s.getLastName());
     }
 
     public Staff markLeft(Long id, LocalDate exitDate, StaffExitReason reason) {
@@ -85,6 +93,7 @@ public class StaffService {
         s.setStatus(StaffStatus.LEFT);
         s.setExitDate(exitDate);
         s.setExitReason(reason);
+        audit.record("staff.exit", "Staff", id, "left on " + exitDate + " (" + reason + ")");
         return repository.save(s);
     }
 
@@ -96,6 +105,7 @@ public class StaffService {
         s.setStatus(StaffStatus.ACTIVE);
         s.setExitDate(null);
         s.setExitReason(null);
+        audit.record("staff.rejoin", "Staff", id, s.getEmployeeCode());
         return repository.save(s);
     }
 

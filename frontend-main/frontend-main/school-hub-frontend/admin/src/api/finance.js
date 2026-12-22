@@ -46,6 +46,13 @@ export const deleteDiscount= id => req(`${BASE}/discount-policies/${id}`, { meth
 
 // ─── Academic Years ──────────────────────────────────────────────────────────
 export const getAcademicYears   = () => req(`${BASE}/academic-years`)
+export const getCurrentAcademicYear = () => req(`${BASE}/academic-years/current`)
+export const makeAcademicYearCurrent = id => req(`${BASE}/academic-years/${id}/make-current`, { method: 'POST' })
+/** April-March year for a date, used only if the server can't be reached: Dec 2026 -> "2026-27" */
+export function academicYearOf(d = new Date()) {
+  const y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1
+  return `${y}-${String((y + 1) % 100).padStart(2, '0')}`
+}
 export const createAcademicYear = data => req(`${BASE}/academic-years`, { method: 'POST', body: JSON.stringify(data) })
 export const updateAcademicYear = (id, data) => req(`${BASE}/academic-years/${id}`, { method: 'PUT', body: JSON.stringify(data) })
 export const deleteAcademicYear = id => req(`${BASE}/academic-years/${id}`, { method: 'DELETE' })

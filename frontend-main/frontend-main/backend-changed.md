@@ -446,6 +446,42 @@ Read-only. There are no new tables or columns. Each service reports problems in 
 
 ---
 
+## 2026-12-22 — Phase 1 Foundations: mobile shell, security baseline, Academic Years (BUG-020b), lost student fields
+
+**Approved by:** developer (pallasuhaas). This is Phase 1 of the approved plan for the admin modules (Inquiry, Admission, Staff, Academics, Food). The user chose "harden now, real login later".
+**Branch:** `feat/phase1-foundations`
+
+### student-info-service
+| File | Change |
+|------|--------|
+| `data/model/Student.java`, `service/StudentService.java` | New `aaparNumber` (12 digits; spaces and dashes removed), `bloodGroup` (A+ … O-), `medicalNotes` and `specialNotes` (1000 characters at most each). Blank values are stored as empty. `PUT` saves them. The admin edit form had always sent these, and they were silently dropped. |
+| new `academicyear/AcademicYear`, `FeeTerm`, repositories, `AcademicYearService`, `AcademicYearController` | **BUG-020b.** Tables `academic_year` and `fee_term`. **Contract:** this matches the admin Finance "Academic Years" tab that already existed: `yearLabel`, `isCurrent`, and terms with `termName` and `feePercentage`. **Year endpoints:** `GET/POST /api/academic-years`, `GET /current`, `PUT/DELETE /{id}`, `POST /{id}/make-current`. **Term endpoints:** `GET/POST /{id}/terms`, `PUT/DELETE /terms/{termId}`. **Year rules:** the label is two consecutive years; dates don't overlap other years and span at most 400 days; exactly one year is current; the current year can't be deleted; deleting a year deletes its terms. **Term rules:** a term stays inside its year, doesn't overlap another term, has a unique name, and the terms' percentages total at most 100%. **Seeding:** on first start the table is filled with last, this and next year. **Public:** `GET /api/public/academic-years` (for the Phase 2 enquiry form). The reports default to the current year. |
+| new `audit/AuditEvent`, `AuditEventRepository`, `AuditService`, `AuditController` | Table `audit_event` recording actor, action, entity, summary, IP and time. `GET /api/audit-events?entityType=&entityId=&page=&size=` returns newest first, at most 100 per page. It records academic year and term changes, staff create/update/exit/rejoin/delete, document uploads and deletes, and student exit/re-admit/archive/delete. The actor is the portal's `X-Actor` header, cleaned of markup and at most 60 characters; real login will replace it with the signed-in user. A failed audit write never breaks the change itself. |
+| new `config/SecurityHeadersFilter`, `RateLimitFilter`, `RateLimiter`, `InMemoryRateLimiter`, `ApiErrors` | **Headers on every `/api` response:** `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` and `Permissions-Policy`. **Body size:** JSON or form bodies over 1 MB get 413; uploads keep their 20 MB limit. **Rate limit:** `/api/public/**` is limited per IP (30 requests per 10 minutes by default), returning 429 with `Retry-After`. The limiter sits behind an interface, so it can be swapped for Redis when several instances run. `X-Forwarded-For` is trusted only when `app.rate-limit.trust-forwarded-for=true`. |
+| `application.properties` | `app.rate-limit.*` and `app.security.max-body-bytes`. |
+
+**Secrets:** checked; nothing to change. All four services already read `spring.datasource.password=${DB_PASSWORD}`.
+
+### Frontend
+* **Admin and management, phones and tablets (< 900px):**
+  * The sidebar becomes a drawer opened from a ☰ button in the header, a 44px touch target.
+  * The drawer closes on Escape, a tap outside, the ✕ button, or choosing a page. Focus moves into it when it opens.
+  * Tab bars scroll sideways; the Settings grid can no longer widen the page; the admin header hides its search box on phones; chart axis labels truncate.
+  * Disabled buttons look disabled.
+  * Every page was checked at 390, 768 and 1400px with no sideways scroll.
+* **Admin, other changes:**
+  * Every API call sends `X-Actor: Admin` (student calls now go through `safeFetch`).
+  * The Finance Academic Years tab now works against the API, with **Make current** and a disabled Delete on the current year.
+  * New fee structures and the Finance header use the current year instead of hard-coded "2025-26", and the year field is a dropdown. Transport fee structures also use the current year.
+  * The student form checks the APAAR ID (12 digits) and the notes length.
+  * The Vite proxy adds `/api/academic-years` and `/api/audit-events`.
+* **Management:** every API call sends `X-Actor: Management`.
+
+**Database:** new tables `academic_year`, `fee_term` and `audit_event`, and new `student` columns `aapar_number`, `blood_group`, `medical_notes` and `special_notes`, all created by `ddl-auto=update`.
+**Action needed:** restart student-info-service and both dev servers.
+
+---
+
 ## Future Change Requests
 
 All future changes to any backend repo must be logged here with:

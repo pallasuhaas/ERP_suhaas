@@ -9,7 +9,7 @@ import {
   getStopsByRoute, createStop, deleteStop,
   getAssignments, createAssignment, deleteAssignment,
 } from '../api/transport'
-import { getFeeStructures, createFeeStructure, createInvoice } from '../api/finance'
+import { getFeeStructures, createFeeStructure, createInvoice, getCurrentAcademicYear, academicYearOf } from '../api/finance'
 import { ExpensesTab, IncidentsTab } from './TransportOps'
 
 const VEHICLE_TYPES  = ['BUS', 'VAN', 'OTHER']
@@ -1285,7 +1285,7 @@ function TransportCSVUpload({ students, routes, vehicles, onDone }) {
               fs = await createFeeStructure({
                 feeType: 'TRANSPORT',
                 gradeLevel: String(student?.gradeLevel || 'ALL'),
-                academicYear: '2025-26',
+                academicYear: await getCurrentAcademicYear().then(y => y.yearLabel).catch(() => academicYearOf()),
                 amount: r.transportFee,
                 dueDate: r.effectiveFrom,
                 recurring: true,

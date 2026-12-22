@@ -18,9 +18,10 @@ export function friendlyError(status, text = '') {
 }
 
 // fetch() wrapper used by req(): network failures become a friendly Error too
-export async function safeFetch(url, opts) {
+export async function safeFetch(url, opts = {}) {
   try {
-    return await fetch(url, opts)
+    // X-Actor: who made the change, for the audit log (replaced by the signed-in user once login exists)
+    return await fetch(url, { ...opts, headers: { 'X-Actor': 'Admin', ...(opts.headers || {}) } })
   } catch (e) {
     if (e instanceof TypeError) throw new Error(friendlyError(0))
     throw e

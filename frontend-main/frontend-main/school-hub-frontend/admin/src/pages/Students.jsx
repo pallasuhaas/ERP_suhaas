@@ -28,6 +28,8 @@ function studentFormError(s, phones = []) {
   if (!/^\d+$/.test(String(s.gradeLevel ?? '').trim())) return 'Grade must be a number (e.g. 8).'
   if (!s.dateOfBirth || String(s.dateOfBirth).slice(0, 10) >= localToday) return 'Date of birth must be in the past.'
   if (s.admissionDate && String(s.admissionDate).slice(0, 10) > localToday) return 'Admission date cannot be in the future.'
+  if (s.aaparNumber && !/^\d{12}$/.test(String(s.aaparNumber).replace(/[\s-]/g, ''))) return 'APAAR ID must be 12 digits.'
+  if ((s.medicalNotes || '').length > 1000 || (s.specialNotes || '').length > 1000) return 'Notes can be at most 1000 characters.'
   for (const ph of phones) {
     const p = String(ph ?? '').replace(/[\s-]/g, '')
     if (p && !/^\d{10}$/.test(p)) return 'Parent phone must be 10 digits.'

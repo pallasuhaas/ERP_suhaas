@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import MgmtLogin from './components/MgmtLogin'
 import MgmtSidebar from './components/MgmtSidebar'
 import MgmtHeader from './components/MgmtHeader'
@@ -40,8 +40,17 @@ const PAGE_TITLES = {
 export default function App() {
   const [loggedIn, setLoggedIn] = useState(false)
   const [currentPage, setCurrentPage] = useState('dashboard')
+  const [navOpen, setNavOpen] = useState(false)   // the menu drawer on phones and tablets (< 900px)
+
+  useEffect(() => {
+    if (!navOpen) return
+    const onKey = e => { if (e.key === 'Escape') setNavOpen(false) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [navOpen])
 
   function handleNavigate(page) {
+    setNavOpen(false)
     if (page === '__logout__') { setLoggedIn(false); setCurrentPage('dashboard'); return }
     setCurrentPage(page)
   }
@@ -52,9 +61,10 @@ export default function App() {
 
   return (
     <div className={styles.shell}>
-      <MgmtSidebar currentPage={currentPage} onNavigate={handleNavigate} />
+      <MgmtSidebar currentPage={currentPage} onNavigate={handleNavigate} open={navOpen} onClose={() => setNavOpen(false)} />
+      {navOpen && <div className={styles.overlay} onClick={() => setNavOpen(false)} aria-hidden="true" />}
       <div className={styles.body}>
-        <MgmtHeader title={PAGE_TITLES[currentPage]} onNavigate={handleNavigate}
+        <MgmtHeader title={PAGE_TITLES[currentPage]} onNavigate={handleNavigate} onMenu={() => setNavOpen(true)}
           connected={CONNECTED_PAGES.includes(currentPage)} />
         <main className={styles.main}>
           <PageComponent onNavigate={handleNavigate} />

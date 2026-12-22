@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import AdminLogin from './components/AdminLogin'
 import AdminSidebar from './components/AdminSidebar'
 import AdminHeader from './components/AdminHeader'
@@ -35,8 +35,17 @@ const PAGE_TITLES = {
 export default function App() {
   const [loggedIn, setLoggedIn] = useState(false)
   const [currentPage, setCurrentPage] = useState('dashboard')
+  const [navOpen, setNavOpen] = useState(false)   // the menu drawer on phones and tablets (< 900px)
+
+  useEffect(() => {
+    if (!navOpen) return
+    const onKey = e => { if (e.key === 'Escape') setNavOpen(false) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [navOpen])
 
   function handleNavigate(page) {
+    setNavOpen(false)
     if (page === '__logout__') { setLoggedIn(false); setCurrentPage('dashboard'); return }
     setCurrentPage(page)
   }
@@ -47,9 +56,10 @@ export default function App() {
 
   return (
     <div className={styles.shell}>
-      <AdminSidebar currentPage={currentPage} onNavigate={handleNavigate} />
+      <AdminSidebar currentPage={currentPage} onNavigate={handleNavigate} open={navOpen} onClose={() => setNavOpen(false)} />
+      {navOpen && <div className={styles.overlay} onClick={() => setNavOpen(false)} aria-hidden="true" />}
       <div className={styles.body}>
-        <AdminHeader title={PAGE_TITLES[currentPage]} onNavigate={handleNavigate} />
+        <AdminHeader title={PAGE_TITLES[currentPage]} onNavigate={handleNavigate} onMenu={() => setNavOpen(true)} />
         <main className={styles.main}>
           <ErrorBoundary key={currentPage}>
             <PageComponent onNavigate={handleNavigate} />

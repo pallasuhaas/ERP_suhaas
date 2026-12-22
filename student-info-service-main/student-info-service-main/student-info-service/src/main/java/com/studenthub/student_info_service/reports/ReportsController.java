@@ -21,11 +21,14 @@ public class ReportsController {
     private final ReportsService service;
     private final XlsxRenderer xlsx;
     private final PdfRenderer pdf;
+    private final com.studenthub.student_info_service.academicyear.AcademicYearService years;
 
-    public ReportsController(ReportsService service, XlsxRenderer xlsx, PdfRenderer pdf) {
+    public ReportsController(ReportsService service, XlsxRenderer xlsx, PdfRenderer pdf,
+                             com.studenthub.student_info_service.academicyear.AcademicYearService years) {
         this.service = service;
         this.xlsx = xlsx;
         this.pdf = pdf;
+        this.years = years;
     }
 
     @GetMapping
@@ -47,7 +50,7 @@ public class ReportsController {
         }
         LocalDate today = LocalDate.now();
         String year = academicYear == null || academicYear.isBlank()
-                ? com.studenthub.student_info_service.analytics.AcademicYears.current(today)
+                ? years.current().getYearLabel()      // the year marked current in Settings (BUG-020b)
                 : com.studenthub.student_info_service.analytics.AcademicYears.validate(academicYear, today);
         ReportModel model = service.build(key, year);
         byte[] body = fmt.equals("pdf") ? pdf.render(model) : xlsx.render(model);

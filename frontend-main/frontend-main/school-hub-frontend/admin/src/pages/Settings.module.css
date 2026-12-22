@@ -43,3 +43,6 @@
 .userMgmtHead {
   display: flex; align-items: center; justify-content: space-between; margin-bottom: 0;
 }
+
+/* Phase 1 (mobile): grid columns may shrink below their content's width */
+.settingsGrid > * { min-width: 0; }

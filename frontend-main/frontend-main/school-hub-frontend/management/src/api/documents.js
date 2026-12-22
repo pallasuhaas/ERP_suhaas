@@ -10,7 +10,7 @@ async function failMessage(res) {
 async function send(url, opts) {
   let res
   try {
-    res = await fetch(url, opts)
+    res = await fetch(url, { ...opts, headers: { 'X-Actor': 'Management', ...(opts?.headers || {}) } })   // for the audit log
   } catch {
     throw new Error("Can't reach the server. Check your connection and try again.")
   }

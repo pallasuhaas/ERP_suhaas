@@ -65,6 +65,33 @@ public class Student {
     @Column(name = "status", nullable = false, length = 20)
     private StudentStatus status;
 
+    /** APAAR ID (12 digits, optional). The admin form has always sent it; it used to be dropped silently. */
+    @Column(name = "aapar_number", length = 12)
+    @Pattern(regexp = "\\d{12}", message = "must be 12 digits")
+    private String aaparNumber;
+
+    @Column(name = "blood_group", length = 3)
+    @Pattern(regexp = "(A|B|AB|O)[+-]", message = "must be one of A+, A-, B+, B-, AB+, AB-, O+, O-")
+    private String bloodGroup;
+
+    @Column(name = "medical_notes", length = 1000)
+    @Size(max = 1000)
+    private String medicalNotes;
+
+    @Column(name = "special_notes", length = 1000)
+    @Size(max = 1000)
+    private String specialNotes;
+
+    // blank optional fields are stored as "none", so validation only applies when something is entered
+    public void setAaparNumber(String v) { this.aaparNumber = blankToNull(v == null ? null : v.replaceAll("[\\s-]", "")); }
+    public void setBloodGroup(String v) { this.bloodGroup = blankToNull(v == null ? null : v.toUpperCase()); }
+    public void setMedicalNotes(String v) { this.medicalNotes = blankToNull(v); }
+    public void setSpecialNotes(String v) { this.specialNotes = blankToNull(v); }
+
+    private static String blankToNull(String v) {
+        return v == null || v.isBlank() ? null : v.trim();
+    }
+
     /** Set when the student leaves (status INACTIVE or TRANSFERRED); cleared on re-admission. Not editable via PUT. */
     @Column(name = "exit_date")
     private LocalDate exitDate;

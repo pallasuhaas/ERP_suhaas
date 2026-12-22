@@ -6,6 +6,7 @@ import com.studenthub.student_info_service.data.model.StudentStatus;
 import com.studenthub.student_info_service.data.model.ExitReason;
 import java.time.LocalDate;
 import com.studenthub.student_info_service.client.CrossServiceRecords;
+import com.studenthub.student_info_service.audit.AuditService;
 import com.studenthub.student_info_service.data.repository.*;
 import org.springframework.transaction.annotation.Transactional;
 import com.studenthub.student_info_service.dto.BulkUploadResponse;
@@ -31,6 +32,7 @@ public class StudentService {
     private final UserAccountRepository userAccountRepository;
     private final CrossServiceRecords crossServiceRecords;
     private final DocumentStorageService documentStorage;
+    private final AuditService audit;
 
     public StudentService(StudentRepository repository,
                           GuardianRepository guardianRepository,
@@ -40,7 +42,8 @@ public class StudentService {
                           StudentProfileSnapshotRepository snapshotRepository,
                           UserAccountRepository userAccountRepository,
                           CrossServiceRecords crossServiceRecords,
-                          DocumentStorageService documentStorage) {
+                          DocumentStorageService documentStorage,
+                          AuditService audit) {
         this.repository = repository;
         this.guardianRepository = guardianRepository;
         this.addressRepository = addressRepository;
@@ -50,6 +53,7 @@ public class StudentService {
         this.userAccountRepository = userAccountRepository;
         this.crossServiceRecords = crossServiceRecords;
         this.documentStorage = documentStorage;
+        this.audit = audit;
     }
 
     public List<Student> getAllStudents() {
@@ -129,6 +133,10 @@ public class StudentService {
         existing.setAdmissionDate(updated.getAdmissionDate());
         existing.setGradeLevel(updated.getGradeLevel());
         existing.setSection(updated.getSection());
+        existing.setAaparNumber(updated.getAaparNumber());
+        existing.setBloodGroup(updated.getBloodGroup());
+        existing.setMedicalNotes(updated.getMedicalNotes());
+        existing.setSpecialNotes(updated.getSpecialNotes());
         // exitDate / exitReason are deliberately not copied: they change only through markLeft / readmit / status
         if (updated.getStatus() != null && updated.getStatus() != existing.getStatus()) applyStatus(existing, updated.getStatus());
 
@@ -189,6 +197,7 @@ public class StudentService {
         s.setExitDate(exitDate);
         s.setExitReason(exitReason);
         s.setStatus(leftStatus(exitReason));
+        audit.record("student.exit", "Student", id, "left on " + exitDate + " (" + exitReason + ")");
         return repository.save(s);
     }
 
@@ -200,6 +209,7 @@ public class StudentService {
                     "Only a student who has left can be re-admitted (this student is " + s.getStatus() + ").");
         }
         applyStatus(s, StudentStatus.ACTIVE);
+        audit.record("student.readmit", "Student", id, s.getAdmissionNumber());
         return repository.save(s);
     }
 
@@ -226,6 +236,7 @@ public class StudentService {
         if (student.getStatus() != StudentStatus.ARCHIVED) {
             student.setStatus(StudentStatus.ARCHIVED);
             repository.save(student);
+            audit.record("student.archive", "Student", id, student.getAdmissionNumber());
             return "ARCHIVED";
         }
         List<String> parts = new ArrayList<>();
@@ -243,6 +254,7 @@ public class StudentService {
         userAccountRepository.findByStudentStudentId(id).ifPresent(userAccountRepository::delete);
         documentStorage.deleteForStudent(id);          // uploaded student documents and their files
         repository.delete(student);
+        audit.record("student.delete", "Student", id, student.getAdmissionNumber() + " deleted permanently");
         return "DELETED";
     }
 }

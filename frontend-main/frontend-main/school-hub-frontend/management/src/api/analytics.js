@@ -2,7 +2,7 @@
 async function req(url) {
   let res
   try {
-    res = await fetch(url)
+    res = await fetch(url, { headers: { 'X-Actor': 'Management' } })   // for the audit log
   } catch {
     throw new Error("Can't reach the server. Check your connection and try again.")
   }

@@ -82,4 +82,16 @@
 .userName { font-size: 12px; font-weight: 700; color: white; }
 .userRole  { font-size: 10px; color: rgba(255,255,255,0.3); margin-top: 1px; }
 
-@media (max-width: 900px) { .sidebar { display: none; } }
+.closeBtn { display: none; }
+
+/* phones and tablets: the sidebar becomes a drawer opened from the header's ☰ button */
+@media (max-width: 900px) {
+  .sidebar { transform: translateX(-100%); transition: transform 0.2s ease; visibility: hidden; width: min(280px, 85vw); }
+  .sidebar.open { transform: none; visibility: visible; box-shadow: 0 0 32px rgba(0, 0, 0, 0.35); }
+  .closeBtn {
+    display: block; position: absolute; top: 14px; right: 12px; width: 36px; height: 36px; border-radius: 8px;
+    background: rgba(255, 255, 255, 0.08); border: none; color: white; font-size: 16px; cursor: pointer;
+  }
+  .navItem { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { .sidebar { transition: none; } }

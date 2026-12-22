@@ -1,5 +1,6 @@
 package com.studenthub.student_info_service.service;
 
+import com.studenthub.student_info_service.audit.AuditService;
 import com.studenthub.student_info_service.data.model.DocumentCategory;
 import com.studenthub.student_info_service.data.model.DocumentScope;
 import com.studenthub.student_info_service.data.model.StoredDocument;
@@ -49,11 +50,13 @@ public class DocumentStorageService {
     private final StoredDocumentRepository repository;
     private final StudentRepository studentRepository;
     private final Path root;
+    private final AuditService audit;
 
-    public DocumentStorageService(StoredDocumentRepository repository, StudentRepository studentRepository,
+    public DocumentStorageService(StoredDocumentRepository repository, StudentRepository studentRepository, AuditService audit,
                                   @Value("${app.documents.dir:./data/documents}") String dir) {
         this.repository = repository;
         this.studentRepository = studentRepository;
+        this.audit = audit;
         this.root = Paths.get(dir).toAbsolutePath().normalize();
     }
 
@@ -110,6 +113,7 @@ public class DocumentStorageService {
         StoredDocument d = get(id);
         repository.delete(d);
         removeFile(d);
+        audit.record("document.delete", "Document", id, d.getScope() + ": " + d.getDocumentName());
     }
 
     /** used when a student is deleted permanently */
@@ -140,7 +144,10 @@ public class DocumentStorageService {
         d.setSizeBytes(file.getSize());
         d.setUploadedAt(LocalDateTime.now());
         try {
-            return repository.save(d);
+            StoredDocument saved = repository.save(d);
+            audit.record("document.upload", "Document", saved.getDocumentId(), d.getScope() + ": " + d.getDocumentName()
+                    + (d.getStudentId() != null ? " (student " + d.getStudentId() + ")" : ""));
+            return saved;
         } catch (RuntimeException e) {
             removeFile(d);
             throw e;

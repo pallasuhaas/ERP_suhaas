@@ -394,3 +394,15 @@ input[type="checkbox"] {
   accent-color: var(--accent);
   cursor: pointer;
 }
+
+/* Phase 1 (mobile): tab bars scroll sideways instead of widening the page; touch-sized tabs on phones */
+.tab-bar { max-width: 100%; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.tab-bar::-webkit-scrollbar { display: none; }
+.tab-btn { flex-shrink: 0; }
+@media (max-width: 640px) {
+  .tab-btn { min-height: 40px; padding: 8px 14px; }
+  .page-header { flex-wrap: wrap; gap: 10px; }
+}
+
+/* disabled buttons look disabled (e.g. Delete on the current academic year) */
+button:disabled { opacity: 0.45; cursor: not-allowed; }

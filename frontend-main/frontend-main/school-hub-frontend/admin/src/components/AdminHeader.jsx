@@ -1,8 +1,9 @@
 import styles from './AdminHeader.module.css'
 
-export default function AdminHeader({ title, onNavigate }) {
+export default function AdminHeader({ title, onMenu, onNavigate }) {
   return (
     <header className={styles.header}>
+      <button className={styles.menuBtn} onClick={onMenu} aria-label="Open menu" aria-controls="main-menu">☰</button>
       <div className={styles.left}>
         <h1 className={styles.title}>{title}</h1>
       </div>
